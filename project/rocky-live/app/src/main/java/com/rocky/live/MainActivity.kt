@@ -456,7 +456,7 @@ fun RockyLiveApp() {
                                 HorizontalDivider(color = Color(0xFF293548))
                                 Text("SCREEN / GAME CAPTURE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (screenCaptureActive) "Screen capture permission granted; capture service is active (720p buffer)."
+                                    if (screenCaptureActive) "Screen capture and 720p30 H.264 test encoder started."
                                     else "Capture your Android screen or a game after Android's system consent prompt.",
                                     color = if (screenCaptureActive) Accent else Muted,
                                     fontSize = 10.sp
@@ -484,7 +484,7 @@ fun RockyLiveApp() {
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("STOP SCREEN CAPTURE") }
                                 }
-                                Text("Capture is local only in this step. It is not yet encoded or sent to YouTube/Kick.", color = Muted, fontSize = 10.sp)
+                                Text("H.264 encode test is active locally. Scene overlays and RTMP transmission are not connected yet.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
