@@ -26,6 +26,9 @@ class RockyStreamScenePipeline(
     private var browserFilter: ImageFilterRender? = null
     private var browserSourceEnabled = true
     private var activeSceneFilter: TextFilterRender? = null
+    private var screenVisibilityFilter: ImageFilterRender? = null
+    private var screenVisibilityBitmap: Bitmap? = null
+    private var screenSourceEnabled = true
     private var privacyShieldFilter: ImageFilterRender? = null
     private var privacyShieldBitmap: Bitmap? = null
     private var currentSceneName = "Gameplay"
@@ -36,6 +39,17 @@ class RockyStreamScenePipeline(
         if (!stream.prepareVideo(1280, 720, 1_500_000, fps = 30, iFrameInterval = 2)) return false
         if (!stream.prepareAudio(44_100, false, 64_000, echoCanceler = false, noiseSuppressor = true)) return false
         stream.changeVideoSource(ScreenSource(appContext, projection))
+
+        // Insert before text/browser overlays so hidden screen scenes keep their titles visible.
+        screenVisibilityFilter = ImageFilterRender().apply {
+            setScale(1f, 1f)
+            setPosition(0f, 0f)
+            val frame = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            frame.eraseColor(Color.TRANSPARENT)
+            screenVisibilityBitmap = frame
+            setImage(frame)
+        }
+        stream.getGlInterface().addFilter(screenVisibilityFilter!!)
 
         activeSceneFilter = TextFilterRender().apply {
             setText("SCENE  GAMEPLAY", 20f, Color.WHITE, Color.TRANSPARENT)
@@ -52,7 +66,11 @@ class RockyStreamScenePipeline(
      * capture remains the base source, while scene title and overlay visibility
      * change in the encoder compositor when the user switches scenes.
      */
-    fun updateActiveScene(sceneName: String, browserEnabled: Boolean = false) {
+    fun updateActiveScene(
+        sceneName: String,
+        browserEnabled: Boolean = false,
+        screenEnabled: Boolean = true
+    ) {
         val safeName = sceneName.filterNot { it.isISOControl() }.trim().take(28)
         if (safeName.isEmpty()) return
 
@@ -66,9 +84,19 @@ class RockyStreamScenePipeline(
         }
         currentSceneName = safeName
         browserSourceEnabled = browserEnabled
+        setScreenSourceEnabled(screenEnabled)
         browserFilter?.setScale(if (browserSourceEnabled) 0.55f else 0f, if (browserSourceEnabled) 0.38f else 0f)
         activeSceneFilter?.setText("SCENE  " + title, 20f, Color.WHITE, Color.TRANSPARENT)
 
+    }
+
+    /** Toggle the captured screen layer independently for the active scene. */
+    private fun setScreenSourceEnabled(enabled: Boolean) {
+        screenSourceEnabled = enabled
+        val filter = screenVisibilityFilter ?: return
+        val frame = screenVisibilityBitmap ?: return
+        frame.eraseColor(if (enabled) Color.TRANSPARENT else Color.BLACK)
+        filter.setImage(frame)
     }
 
     /** Replace the outgoing composition with an opaque privacy frame when enabled. */
@@ -127,5 +155,11 @@ class RockyStreamScenePipeline(
         prepared = false
         browserFilter = null
         activeSceneFilter = null
+        screenVisibilityFilter = null
+        screenVisibilityBitmap?.let { if (!it.isRecycled) it.recycle() }
+        screenVisibilityBitmap = null
+        privacyShieldBitmap?.let { if (!it.isRecycled) it.recycle() }
+        privacyShieldBitmap = null
+        privacyShieldFilter = null
     }
 }
