@@ -64,13 +64,23 @@ class ScreenCaptureService : Service(), ConnectChecker {
             }
             ACTION_START_STREAM -> {
                 val endpoint = intent.getStringExtra(EXTRA_RTMP_ENDPOINT)
-                if (endpoint.isNullOrBlank()) return START_NOT_STICKY
+                if (endpoint.isNullOrBlank()) {
+                    publishStatus("FAILED")
+                    return START_NOT_STICKY
+                }
+                val activePipeline = pipeline
+                if (activePipeline == null) {
+                    Log.w("RockyStream", "Stream start rejected: screen capture pipeline is not ready")
+                    publishStatus("FAILED")
+                    return START_NOT_STICKY
+                }
                 return try {
                     publishStatus("CONNECTING")
-                    pipeline?.startRtmp(endpoint)
+                    activePipeline.startRtmp(endpoint)
                     START_NOT_STICKY
                 } catch (error: Exception) {
-                    Log.e("RockyStream", "Unable to start stream pipeline", error)
+                    // Never include the endpoint in logs: it can contain a private stream key.
+                    Log.e("RockyStream", "Unable to start stream pipeline: " + (error.message ?: "unknown error").take(160))
                     publishStatus("FAILED")
                     START_NOT_STICKY
                 }
