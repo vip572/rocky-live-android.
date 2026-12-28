@@ -30,6 +30,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_STOP = "com.rocky.live.action.STOP_SCREEN_CAPTURE"
         const val ACTION_START_STREAM = "com.rocky.live.action.START_STREAM"
         const val ACTION_STOP_STREAM = "com.rocky.live.action.STOP_STREAM"
+        const val ACTION_STREAM_STATUS = "com.rocky.live.action.STREAM_STATUS"
+        const val EXTRA_STREAM_STATUS = "stream_status"
         private const val CHANNEL_ID = "rocky_screen_capture"
         private const val NOTIFICATION_ID = 4102
     }
@@ -49,16 +51,19 @@ class ScreenCaptureService : Service(), ConnectChecker {
             ACTION_STOP_STREAM -> {
                 runCatching { pipeline?.stopStreaming() }
                     .onFailure { Log.e("RockyStream", "Unable to stop RTMP stream", it) }
+                publishStatus("OFFLINE")
                 return START_NOT_STICKY
             }
             ACTION_START_STREAM -> {
                 val endpoint = intent.getStringExtra(EXTRA_RTMP_ENDPOINT)
                 if (endpoint.isNullOrBlank()) return START_NOT_STICKY
                 return try {
+                    publishStatus("CONNECTING")
                     pipeline?.startRtmp(endpoint)
                     START_NOT_STICKY
                 } catch (error: Exception) {
                     Log.e("RockyStream", "Unable to start stream pipeline", error)
+                    publishStatus("FAILED")
                     START_NOT_STICKY
                 }
             }
@@ -138,12 +143,21 @@ class ScreenCaptureService : Service(), ConnectChecker {
         }
     }
 
+    private fun publishStatus(status: String) {
+        sendBroadcast(Intent(ACTION_STREAM_STATUS).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_STREAM_STATUS, status)
+        })
+    }
+
     override fun onConnectionStarted(url: String) {
         Log.i("RockyStream", "RTMP connection started")
+        publishStatus("CONNECTING")
     }
 
     override fun onConnectionSuccess() {
         Log.i("RockyStream", "RTMP connection established")
+        publishStatus("LIVE")
     }
 
     override fun onNewBitrate(bitrate: Long) {
@@ -152,14 +166,17 @@ class ScreenCaptureService : Service(), ConnectChecker {
 
     override fun onConnectionFailed(reason: String) {
         Log.e("RockyStream", "RTMP connection failed: " + reason.take(180))
+        publishStatus("FAILED")
     }
 
     override fun onDisconnect() {
         Log.i("RockyStream", "RTMP disconnected")
+        publishStatus("OFFLINE")
     }
 
     override fun onAuthError() {
         Log.e("RockyStream", "RTMP authentication failed")
+        publishStatus("FAILED")
     }
 
     override fun onAuthSuccess() {
