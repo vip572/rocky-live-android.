@@ -855,6 +855,27 @@ fun RockyLiveApp() {
                                 }
                                 Text("Browser source keeps updating in the background while screen capture is active, even when you switch tabs.", color = Muted, fontSize = 10.sp)
                                 HorizontalDivider(color = Color(0xFF293548))
+                                Text("IMAGE / VIDEO SOURCE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (sceneMediaUris[activeScene].isNullOrBlank()) "No media selected for this scene."
+                                    else "Image/video source selected for this scene.",
+                                    color = Muted, fontSize = 10.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { sceneMediaPicker.launch(arrayOf("image/*", "video/*")) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.AddPhotoAlternate, null)
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("ADD IMAGE / VIDEO")
+                                    }
+                                    if (!sceneMediaUris[activeScene].isNullOrBlank()) {
+                                        TextButton(onClick = { sceneMediaUris[activeScene] = "" }) { Text("REMOVE") }
+                                    }
+                                }
+                                Text("Media selection is saved separately for each scene.", color = Muted, fontSize = 10.sp)
+                                HorizontalDivider(color = Color(0xFF293548))
                                 Text("SCREEN / GAME CAPTURE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     if (screenCaptureActive) "Screen capture permission accepted; 720p30 scene/encoder pipeline prepared."
