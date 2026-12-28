@@ -34,6 +34,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_UPDATE_PRIVACY_SHIELD = "com.rocky.live.action.UPDATE_PRIVACY_SHIELD"
         const val EXTRA_PRIVACY_SHIELD_ENABLED = "privacy_shield_enabled"
         const val ACTION_UPDATE_BROWSER_SOURCE = "com.rocky.live.action.UPDATE_BROWSER_SOURCE"
+        const val ACTION_UPDATE_SCENE_ASSET = "com.rocky.live.action.UPDATE_SCENE_ASSET"
+        const val EXTRA_SCENE_ASSET_PATH = "scene_asset_path"
         const val EXTRA_BROWSER_SNAPSHOT_PATH = "browser_snapshot_path"
         const val EXTRA_ACTIVE_SCENE = "active_scene"
         const val EXTRA_SCENE_BROWSER_ENABLED = "scene_browser_enabled"
@@ -87,6 +89,18 @@ class ScreenCaptureService : Service(), ConnectChecker {
                         }
                     }
                 }.onFailure { Log.e("RockyStream", "Unable to update browser source snapshot", it) }
+                    .also { file.delete() }
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE_SCENE_ASSET -> {
+                val path = intent.getStringExtra(EXTRA_SCENE_ASSET_PATH) ?: return START_NOT_STICKY
+                val file = java.io.File(path)
+                runCatching {
+                    if (file.isFile && file.length() in 1..8_000_000) {
+                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        try { pipeline?.updateSceneAssetSnapshot(bitmap) } finally { bitmap?.recycle() }
+                    }
+                }.onFailure { Log.e("RockyStream", "Unable to update scene media source", it) }
                     .also { file.delete() }
                 return START_NOT_STICKY
             }
