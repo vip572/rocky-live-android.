@@ -38,6 +38,7 @@ jobs:
           python3 -m pip install --quiet pillow
           mkdir -p source/rocky-live/app/src/main/java/com/rocky/live
           cp project/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt source/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt
+          cp project/rocky-live/app/src/main/java/com/rocky/live/ScreenCaptureService.kt source/rocky-live/app/src/main/java/com/rocky/live/ScreenCaptureService.kt
           mkdir -p source/rocky-live/app/src/main/assets
           cp project/rocky-live/app/src/main/assets/rocky_playz_logo.b64 source/rocky-live/app/src/main/assets/rocky_playz_logo.b64
           python3 - <<'PY'
@@ -78,6 +79,37 @@ jobs:
           cat gradle.properties
           echo "---- Settings ----"
           cat settings.gradle.kts
+
+      - name: Register screen capture foreground service
+        working-directory: source/rocky-live
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          android = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", android)
+          path = Path("app/src/main/AndroidManifest.xml")
+          tree = ET.parse(path)
+          root = tree.getroot()
+          permissions = {
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
+          }
+          existing = {node.get("{" + android + "}name") for node in root.findall("uses-permission")}
+          for permission in sorted(permissions - existing):
+              ET.SubElement(root, "uses-permission", {"{" + android + "}name": permission})
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("AndroidManifest.xml has no application element")
+          service_name = ".ScreenCaptureService"
+          if not any(node.get("{" + android + "}name") == service_name for node in app.findall("service")):
+              ET.SubElement(app, "service", {
+                  "{" + android + "}name": service_name,
+                  "{" + android + "}exported": "false",
+                  "{" + android + "}foregroundServiceType": "mediaProjection"
+              })
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          PY
 
       - name: Add microphone permission to Android manifest
         working-directory: source/rocky-live
