@@ -5,8 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.projection.MediaProjection
 import com.pedro.common.ConnectChecker
-import com.pedro.encoder.input.gl.render.filters.\`object\`.ImageFilterRender
-import com.pedro.encoder.input.gl.render.filters.\`object\`.TextFilterRender
+import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
+import com.pedro.encoder.input.gl.render.filters.`object`.TextFilterRender
 import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
