@@ -3,6 +3,8 @@ package com.rocky.live
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import java.io.File
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -228,6 +230,7 @@ fun RockyLiveApp() {
     var subscriberAlert by remember { mutableStateOf(studioPrefs.getString("subscriber_alert", "NEW SUBSCRIBER!") ?: "NEW SUBSCRIBER!") }
     var showSubscriberAlert by remember { mutableStateOf(studioPrefs.getBoolean("show_subscriber_alert", true)) }
     var browserAdded by remember { mutableStateOf(studioPrefs.getBoolean("browser_added", false)) }
+    var browserWebView by remember { mutableStateOf<WebView?>(null) }
     val initialScenes = remember(studioPrefs) {
         studioPrefs.getString("scene_names", null)
             ?.split("\n")
@@ -309,6 +312,34 @@ fun RockyLiveApp() {
                 action = ScreenCaptureService.ACTION_UPDATE_SCENE
                 putExtra(ScreenCaptureService.EXTRA_ACTIVE_SCENE, activeScene)
             })
+        }
+    }
+
+    // Capture the browser source at a low, bounded rate and pass a private cache-file
+    // path to the foreground service. The bitmap itself is never sent through Binder.
+    LaunchedEffect(browserAdded, browserUrl, tab, screenCaptureActive) {
+        while (browserAdded && tab == "Scenes" && screenCaptureActive) {
+            val webView = browserWebView
+            if (webView != null) {
+                runCatching {
+                    val width = 960
+                    val height = 540
+                    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    webView.draw(Canvas(frame))
+                    val snapshot = File(context.cacheDir, "rocky_browser_source.jpg")
+                    withContext(Dispatchers.IO) {
+                        snapshot.outputStream().use { output ->
+                            frame.compress(Bitmap.CompressFormat.JPEG, 78, output)
+                        }
+                    }
+                    frame.recycle()
+                    context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                        action = ScreenCaptureService.ACTION_UPDATE_BROWSER_SOURCE
+                        putExtra(ScreenCaptureService.EXTRA_BROWSER_SNAPSHOT_PATH, snapshot.absolutePath)
+                    })
+                }
+            }
+            delay(500)
         }
     }
 
@@ -505,6 +536,7 @@ fun RockyLiveApp() {
                                             modifier = Modifier.fillMaxSize(),
                                             factory = { viewContext ->
                                                 WebView(viewContext).apply {
+                                                    browserWebView = this
                                                     settings.javaScriptEnabled = true
                                                     settings.domStorageEnabled = true
                                                     settings.allowFileAccess = false
@@ -562,7 +594,7 @@ fun RockyLiveApp() {
                                     Spacer(Modifier.width(6.dp))
                                     Text(if (browserAdded) "EDIT BROWSER SOURCE" else "ADD BROWSER SOURCE")
                                 }
-                                Text("Browser source URL must use HTTPS. Live browser compositing into the outgoing stream is still pending.", color = Muted, fontSize = 10.sp)
+                                Text("Browser snapshots are sent to the stream compositor while this scene preview is open and screen capture is active.", color = Muted, fontSize = 10.sp)
                                 HorizontalDivider(color = Color(0xFF293548))
                                 Text("SCREEN / GAME CAPTURE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(
@@ -594,7 +626,7 @@ fun RockyLiveApp() {
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("STOP SCREEN CAPTURE") }
                                 }
-                                Text("Screen/game capture is the shared base source. Scene profile changes are applied to the encoded stream while capture is active; browser-source compositing is still pending.", color = Muted, fontSize = 10.sp)
+                                Text("Screen/game capture is the shared base source. Browser snapshots are composited as an additional stream layer while the Scenes preview is open.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
