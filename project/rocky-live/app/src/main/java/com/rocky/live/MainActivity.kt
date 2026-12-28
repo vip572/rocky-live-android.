@@ -448,21 +448,30 @@ fun RockyLiveApp() {
             val webView = browserWebView
             if (webView != null) {
                 runCatching {
-                    val width = 960
-                    val height = 540
-                    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    webView.draw(Canvas(frame))
-                    val snapshot = File(context.cacheDir, "rocky_browser_source.jpg")
-                    withContext(Dispatchers.IO) {
-                        snapshot.outputStream().use { output ->
-                            frame.compress(Bitmap.CompressFormat.JPEG, 78, output)
+                    val frame = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+                    try {
+                        webView.draw(Canvas(frame))
+                        val snapshot = withContext(Dispatchers.IO) {
+                            File.createTempFile("rocky_browser_", ".jpg", context.cacheDir).also { file ->
+                                file.outputStream().use { output ->
+                                    check(frame.compress(Bitmap.CompressFormat.JPEG, 78, output)) {
+                                        "Unable to encode browser source snapshot"
+                                    }
+                                }
+                            }
                         }
+                        try {
+                            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                                action = ScreenCaptureService.ACTION_UPDATE_BROWSER_SOURCE
+                                putExtra(ScreenCaptureService.EXTRA_BROWSER_SNAPSHOT_PATH, snapshot.absolutePath)
+                            })
+                        } catch (error: Throwable) {
+                            snapshot.delete()
+                            throw error
+                        }
+                    } finally {
+                        frame.recycle()
                     }
-                    frame.recycle()
-                    context.startService(Intent(context, ScreenCaptureService::class.java).apply {
-                        action = ScreenCaptureService.ACTION_UPDATE_BROWSER_SOURCE
-                        putExtra(ScreenCaptureService.EXTRA_BROWSER_SNAPSHOT_PATH, snapshot.absolutePath)
-                    })
                 }
             }
             delay(500)
