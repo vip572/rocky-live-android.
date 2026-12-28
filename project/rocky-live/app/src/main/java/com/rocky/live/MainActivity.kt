@@ -418,7 +418,6 @@ fun RockyLiveApp() {
     val destinations = listOf("YouTube", "Kick")
     var screenCaptureActive by remember { mutableStateOf(false) }
     var rtmpEndpoint by remember { mutableStateOf("") }
-    var streamTarget by remember { mutableStateOf("YouTube") }
     var streamStartMessage by remember { mutableStateOf("") }
     var streamActive by remember { mutableStateOf(false) }
     var streamStatus by remember { mutableStateOf("OFFLINE") }
@@ -782,7 +781,7 @@ fun RockyLiveApp() {
                         }
                         item {
                             if (!streamActive) {
-                                Button(onClick = { streamTarget = if (destinationsSelected.contains("Kick")) "Kick" else "YouTube"; dialog = "stream_setup" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                                Button(onClick = { dialog = "stream_setup" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                                     Icon(Icons.Default.Podcasts, null)
                                     Spacer(Modifier.width(8.dp))
                                     Text("START STREAM", fontWeight = FontWeight.Black)
@@ -1136,14 +1135,14 @@ fun RockyLiveApp() {
     } else if (dialog == "stream_setup") {
         AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text("$streamTarget RTMP connection") },
+            title = { Text("RTMP stream connection") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (streamTarget == "Kick") "Paste the RTMP server URL and stream key shown in your Kick Creator Dashboard. The app sends the stream to this RTMP endpoint; Kick OAuth is not required for this method. The key is not saved." else "Paste the complete RTMP/RTMPS server URL and stream key from your streaming platform. The key is not saved.", color = Muted, fontSize = 12.sp)
+                    Text("Paste the complete RTMP/RTMPS server URL and stream key from your streaming platform. It is kept only in this screen and is not saved.", color = Muted, fontSize = 12.sp)
                     OutlinedTextField(
                         value = rtmpEndpoint,
                         onValueChange = { rtmpEndpoint = it.take(2048) },
-                        label = { Text(if (streamTarget == "Kick") "Kick RTMP server + stream key" else "RTMP server + stream key") },
+                        label = { Text("RTMP server + stream key") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -1169,7 +1168,7 @@ fun RockyLiveApp() {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(streamIntent)
                             else context.startService(streamIntent)
                         }.onSuccess {
-                            streamStartMessage = "$streamTarget stream start requested. Waiting for RTMP connection confirmation."
+                            streamStartMessage = "Stream start requested. Waiting for platform connection confirmation."
                             streamStatus = "CONNECTING"
                             streamActive = true
                             rtmpEndpoint = ""
