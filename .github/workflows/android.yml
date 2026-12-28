@@ -38,6 +38,24 @@ jobs:
           mkdir -p source/rocky-live/app/src/main/java/com/rocky/live
           cp project/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt source/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt
 
+      - name: Add microphone permission to Android manifest
+        working-directory: source/rocky-live
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifests = list(Path("app/src/main").rglob("AndroidManifest.xml"))
+          if not manifests:
+              raise SystemExit("AndroidManifest.xml not found")
+          p = manifests[0]
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
+          if permission not in s:
+              s = s.replace("<manifest", "<manifest", 1)
+              first_close = s.find(">")
+              s = s[:first_close+1] + "\\n    " + permission + s[first_close+1:]
+              p.write_text(s)
+          PY
+
       - name: Align Java and Kotlin JVM targets
         working-directory: source/rocky-live
         run: |
