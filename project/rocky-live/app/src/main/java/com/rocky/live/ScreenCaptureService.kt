@@ -11,6 +11,8 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.pedro.common.ConnectChecker
 import com.pedro.common.StreamingStatsReport
@@ -31,6 +33,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_START_STREAM = "com.rocky.live.action.START_STREAM"
         const val ACTION_STOP_STREAM = "com.rocky.live.action.STOP_STREAM"
         const val ACTION_UPDATE_OVERLAYS = "com.rocky.live.action.UPDATE_OVERLAYS"
+        const val ACTION_SUBSCRIBER_EVENT = "com.rocky.live.action.SUBSCRIBER_EVENT"
+        const val EXTRA_SUBSCRIBER_EVENT_TEXT = "subscriber_event_text"
         const val ACTION_UPDATE_SCENE = "com.rocky.live.action.UPDATE_SCENE"
         const val ACTION_UPDATE_BROWSER_SOURCE = "com.rocky.live.action.UPDATE_BROWSER_SOURCE"
         const val EXTRA_BROWSER_SNAPSHOT_PATH = "browser_snapshot_path"
@@ -45,6 +49,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
 
     private var projection: MediaProjection? = null
     private var pipeline: RockyStreamScenePipeline? = null
+    private val alertHandler = Handler(Looper.getMainLooper())
+    private val hideSubscriberAlert = Runnable { pipeline?.hideSubscriberAlert() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,6 +67,18 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 val alert = intent.getStringExtra(EXTRA_SUBSCRIBER_ALERT) ?: "NEW SUBSCRIBER!"
                 runCatching { pipeline?.updateSubscriberOverlays(count, alert) }
                     .onFailure { Log.e("RockyStream", "Unable to update subscriber overlays", it) }
+                return START_NOT_STICKY
+            }
+            ACTION_SUBSCRIBER_EVENT -> {
+                val eventText = intent.getStringExtra(EXTRA_SUBSCRIBER_EVENT_TEXT)
+                    ?.filterNot { it.isISOControl() }?.trim()?.take(60)
+                    .orEmpty()
+                if (eventText.isNotEmpty()) {
+                    alertHandler.removeCallbacks(hideSubscriberAlert)
+                    runCatching { pipeline?.showSubscriberAlert(eventText) }
+                        .onFailure { Log.e("RockyStream", "Unable to display subscriber alert", it) }
+                    alertHandler.postDelayed(hideSubscriberAlert, 6_000L)
+                }
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_BROWSER_SOURCE -> {
@@ -176,6 +194,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
     }
 
     private fun stopPipeline() {
+        alertHandler.removeCallbacks(hideSubscriberAlert)
         val activePipeline = pipeline
         pipeline = null
         runCatching { activePipeline?.stop() }
