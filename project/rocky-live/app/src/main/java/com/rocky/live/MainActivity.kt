@@ -23,6 +23,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.security.MessageDigest
+import java.security.SecureRandom
 import android.content.Context
 import android.media.projection.MediaProjectionManager
 import android.Manifest
@@ -55,6 +57,46 @@ import androidx.compose.ui.unit.sp
  * AES-GCM keys are generated and kept inside Android Keystore; only ciphertext
  * and the IV are written to private app preferences.
  */
+/**
+ * OAuth 2.0 PKCE primitives. Each authorization attempt gets a fresh verifier
+ * and state value. The caller must compare returned state before exchanging
+ * the authorization code, and must never log either value.
+ */
+private data class OAuthPkceRequest(
+    val verifier: String,
+    val challenge: String,
+    val state: String
+)
+
+private object OAuthPkce {
+    private val random = SecureRandom()
+
+    fun createRequest(): OAuthPkceRequest {
+        val verifierBytes = ByteArray(32).also(random::nextBytes)
+        val stateBytes = ByteArray(32).also(random::nextBytes)
+        val verifier = Base64.encodeToString(
+            verifierBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        val state = Base64.encodeToString(
+            stateBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        val challengeBytes = MessageDigest.getInstance("SHA-256")
+            .digest(verifier.toByteArray(Charsets.US_ASCII))
+        val challenge = Base64.encodeToString(
+            challengeBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        return OAuthPkceRequest(verifier, challenge, state)
+    }
+
+    fun isValidState(expected: String, returned: String?): Boolean {
+        if (returned.isNullOrBlank()) return false
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8),
+            returned.toByteArray(Charsets.UTF_8)
+        )
+    }
+}
+
 private object SecureTokenStore {
     private const val KEY_ALIAS = "rocky_live_oauth_tokens_v1"
     private const val PREFS_NAME = "rocky_live_secure_tokens"
