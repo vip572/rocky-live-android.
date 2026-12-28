@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.os.Bundle
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -225,6 +226,24 @@ fun RockyLiveApp() {
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
     val destinations = listOf("YouTube", "Kick")
     val context = androidx.compose.ui.platform.LocalContext.current
+    var screenCaptureActive by remember { mutableStateOf(false) }
+    val projectionManager = remember(context) {
+        context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    }
+    val capturePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            val serviceIntent = Intent(context, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
+            else context.startService(serviceIntent)
+            screenCaptureActive = true
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
         Scaffold(
@@ -434,6 +453,38 @@ fun RockyLiveApp() {
                                     Text(if (browserAdded) "EDIT BROWSER SOURCE" else "ADD BROWSER SOURCE")
                                 }
                                 Text("Browser source URL must use HTTPS. Live browser compositing into the outgoing stream is still pending.", color = Muted, fontSize = 10.sp)
+                                HorizontalDivider(color = Color(0xFF293548))
+                                Text("SCREEN / GAME CAPTURE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (screenCaptureActive) "Screen capture permission granted; capture service is active (720p buffer)."
+                                    else "Capture your Android screen or a game after Android's system consent prompt.",
+                                    color = if (screenCaptureActive) Accent else Muted,
+                                    fontSize = 10.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        if (!screenCaptureActive) capturePermissionLauncher.launch(projectionManager.createScreenCaptureIntent())
+                                    },
+                                    enabled = !screenCaptureActive,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                ) {
+                                    Icon(Icons.Default.ScreenShare, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("START SCREEN CAPTURE")
+                                }
+                                if (screenCaptureActive) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                                                action = ScreenCaptureService.ACTION_STOP
+                                            })
+                                            screenCaptureActive = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text("STOP SCREEN CAPTURE") }
+                                }
+                                Text("Capture is local only in this step. It is not yet encoded or sent to YouTube/Kick.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
