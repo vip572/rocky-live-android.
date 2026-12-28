@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import android.os.Bundle
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -276,6 +277,40 @@ private fun fetchYouTubeLiveChatPage(
     )
 }
 
+/**
+ * Obtain a current foreground access token through Google Identity Services.
+ * Calling authorize again after consent lets Play services return a cached
+ * valid token or obtain a fresh one without asking the user again.
+ */
+private suspend fun requestCurrentYouTubeAccessToken(context: Context): String? =
+    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        val activity = context.findComponentActivity()
+        if (activity == null) {
+            continuation.resume(null)
+            return@suspendCancellableCoroutine
+        }
+        val request = com.google.android.gms.auth.api.identity.AuthorizationRequest
+            .builder()
+            .setRequestedScopes(
+                listOf(com.google.android.gms.common.api.Scope(
+                    "https://www.googleapis.com/auth/youtube.readonly"
+                ))
+            )
+            .build()
+        com.google.android.gms.auth.api.identity.Identity
+            .getAuthorizationClient(activity)
+            .authorize(request)
+            .addOnSuccessListener { authorization ->
+                // A resolution means new consent/account selection is required;
+                // leave that explicit action to the Connect button.
+                val token = if (authorization.hasResolution()) null else authorization.accessToken
+                if (continuation.isActive) continuation.resume(token?.takeIf { it.isNotBlank() })
+            }
+            .addOnFailureListener {
+                if (continuation.isActive) continuation.resume(null)
+            }
+    }
+
 private val Bg = Color(0xFF090D14)
 private val Panel = Color(0xFF151C28)
 private val Accent = Color(0xFFFF8A1F)
@@ -392,13 +427,22 @@ fun RockyLiveApp() {
             return@LaunchedEffect
         }
         liveChatLines.clear()
-        liveChatStatus = "Connecting to YouTube live chat…"
+        liveChatStatus = "Refreshing YouTube authorization…"
         try {
-            val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(youtubeAccessToken) }
+            // Ask Google Identity Services for a current token whenever chat is
+            // opened. After the first consent, this normally requires no UI.
+            val currentToken = requestCurrentYouTubeAccessToken(context) ?: youtubeAccessToken
+            if (currentToken.isNullOrBlank()) {
+                liveChatStatus = "Reconnect YouTube in Settings to continue."
+                return@LaunchedEffect
+            }
+            SecureTokenStore.save(context, "google", currentToken, null)
+            liveChatStatus = "Connecting to YouTube live chat…"
+            val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(currentToken) }
             var pageToken: String? = null
             while (tab == "Chat" && streamStatus == "LIVE") {
                 val page = withContext(Dispatchers.IO) {
-                    fetchYouTubeLiveChatPage(youtubeAccessToken, liveChatId, pageToken)
+                    fetchYouTubeLiveChatPage(currentToken, liveChatId, pageToken)
                 }
                 page.messages.forEach { line ->
                     liveChatLines.add(line)
