@@ -6,7 +6,6 @@ import android.content.Context
 import android.media.projection.MediaProjectionManager
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -137,7 +136,7 @@ fun RockyLiveApp() {
                         HorizontalDivider(color = Color(0xFF293548))
                         SourceToggle("Microphone", if (micOn) "Microphone permission granted" else "Required audio input", micOn) {
                             if (!it) micOn = false else {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
+                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
                                 else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         }
@@ -171,11 +170,10 @@ fun RockyLiveApp() {
             onDismissRequest = { dialog = "" },
             title = { Text("Add source") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Screen capture", "Camera / Facecam", "Microphone", "Image").forEach { source ->
+                listOf("Screen capture", "Microphone", "Image").forEach { source ->
                     OutlinedButton(onClick = {
                         dialog = when (source) {
                             "Screen capture" -> "screen"
-                            "Camera / Facecam" -> "camera"
                             "Image" -> { imagePicker.launch("image/*"); "" }
                             else -> ""
                         }
