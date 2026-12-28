@@ -37,6 +37,8 @@ jobs:
         run: |
           mkdir -p source/rocky-live/app/src/main/java/com/rocky/live
           cp project/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt source/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt
+          mkdir -p source/rocky-live/app/src/main/assets
+          cp project/rocky-live/app/src/main/assets/rocky_playz_logo.b64 source/rocky-live/app/src/main/assets/rocky_playz_logo.b64
 
       - name: Add microphone permission to Android manifest
         working-directory: source/rocky-live
