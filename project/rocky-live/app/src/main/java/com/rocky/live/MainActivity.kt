@@ -609,6 +609,7 @@ fun RockyLiveApp() {
                         }
                     }
                     else -> {
+                        item { YouTubeAccountSection(context) }
                         item {
                             PanelCard {
                                 Text("APP SETTINGS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -763,5 +764,149 @@ fun RockyLiveApp() {
             Text(symbol, color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text(title, color = Color.White, fontSize = 10.sp)
         }
+    }
+}
+
+
+/**
+ * YouTube authorization through Google Identity Services.
+ * Access tokens are encrypted with Android Keystore by SecureTokenStore.
+ * This is client-side authorization only; long-lived server access and refresh
+ * token exchange require a separately hosted trusted backend.
+ */
+@Composable
+private fun YouTubeAccountSection(context: Context) {
+    val activity = context as? ComponentActivity
+    var connected by remember(context) {
+        mutableStateOf(SecureTokenStore.read(context, "google") != null)
+    }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    val authorizationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        busy = false
+        if (result.resultCode == android.app.Activity.RESULT_OK && activity != null) {
+            runCatching {
+                com.google.android.gms.auth.api.identity.Identity
+                    .getAuthorizationClient(activity)
+                    .getAuthorizationResultFromIntent(result.data)
+            }.onSuccess { authorization ->
+                val token = authorization.accessToken
+                if (!token.isNullOrBlank() &&
+                    SecureTokenStore.save(context, "google", token, null)
+                ) {
+                    connected = true
+                    message = "YouTube access connected and stored securely on this device."
+                } else {
+                    connected = false
+                    message = "Google did not return a usable access token. Please try again."
+                }
+            }.onFailure {
+                connected = false
+                message = "YouTube authorization was not completed. Please try again."
+            }
+        } else {
+            message = "YouTube authorization was cancelled."
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("YOUTUBE ACCOUNT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            if (connected) "Google authorization is stored on this device."
+            else "Connect a Google account to authorize YouTube access.",
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold
+        )
+        if (!connected) {
+            Button(
+                onClick = {
+                    val host = activity
+                    if (host == null) {
+                        message = "Unable to open Google authorization from this screen."
+                    } else {
+                        busy = true
+                        message = "Opening Google account authorization…"
+                        val request = com.google.android.gms.auth.api.identity.AuthorizationRequest
+                            .builder()
+                            .setRequestedScopes(
+                                listOf(
+                                    com.google.android.gms.common.api.Scope(
+                                        "https://www.googleapis.com/auth/youtube"
+                                    )
+                                )
+                            )
+                            .build()
+                        com.google.android.gms.auth.api.identity.Identity
+                            .getAuthorizationClient(host)
+                            .authorize(request)
+                            .addOnSuccessListener { authorization ->
+                                if (authorization.hasResolution()) {
+                                    val pending = authorization.pendingIntent
+                                    if (pending == null) {
+                                        busy = false
+                                        message = "Google authorization needs a resolution, but none was returned."
+                                    } else {
+                                        runCatching {
+                                            androidx.activity.result.IntentSenderRequest.Builder(
+                                                pending.intentSender
+                                            ).build()
+                                        }.onSuccess(authorizationLauncher::launch)
+                                            .onFailure {
+                                                busy = false
+                                                message = "Could not open Google authorization."
+                                            }
+                                    }
+                                } else {
+                                    busy = false
+                                    val token = authorization.accessToken
+                                    if (!token.isNullOrBlank() &&
+                                        SecureTokenStore.save(context, "google", token, null)
+                                    ) {
+                                        connected = true
+                                        message = "YouTube access connected and stored securely on this device."
+                                    } else {
+                                        message = "Google did not return a usable access token."
+                                    }
+                                }
+                            }
+                            .addOnFailureListener {
+                                busy = false
+                                message = "Google authorization failed. Check Google Play services and try again."
+                            }
+                    }
+                },
+                enabled = !busy && activity != null,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+            ) {
+                Text(if (busy) "CONNECTING…" else "CONNECT YOUTUBE")
+            }
+        } else {
+            OutlinedButton(
+                onClick = {
+                    connected = false
+                    val cleared = SecureTokenStore.clear(context, "google")
+                    message = if (cleared) {
+                        "YouTube token cleared from this device."
+                    } else {
+                        "Could not clear the saved YouTube token."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("DISCONNECT YOUTUBE") }
+        }
+        if (message.isNotBlank()) Text(message, color = Muted, fontSize = 10.sp)
+        Text(
+            "Google grants a short-lived access token here. Automatic refresh and secure server-side authorization-code exchange are not enabled yet.",
+            color = Muted,
+            fontSize = 10.sp
+        )
     }
 }
