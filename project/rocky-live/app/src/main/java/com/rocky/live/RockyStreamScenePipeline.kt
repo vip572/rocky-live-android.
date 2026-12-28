@@ -40,8 +40,9 @@ class RockyStreamScenePipeline(
         lastSubscriberAlert = subscriberAlert.filterNot { it.isISOControl() }.take(60)
         stream.changeVideoSource(ScreenSource(appContext, projection))
 
+        // The configured alert is a template, not a permanent banner.
         subscriberAlertFilter = TextFilterRender().apply {
-            setText(subscriberAlert.take(60), 28f, Color.WHITE, Color.TRANSPARENT)
+            setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
             setScale(0.55f, 0.12f)
             setPosition(0f, 0.78f)
         }
@@ -87,8 +88,21 @@ class RockyStreamScenePipeline(
             subscriberAlertFilter?.setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
         } else {
             subscriberCountFilter?.setText("SUBS  " + lastSubscriberCount, 24f, Color.WHITE, Color.TRANSPARENT)
-            subscriberAlertFilter?.setText(lastSubscriberAlert.ifBlank { " " }, 28f, Color.WHITE, Color.TRANSPARENT)
+            subscriberAlertFilter?.setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
         }
+    }
+
+    /** Display a bounded, event-driven alert in the outgoing stream. */
+    fun showSubscriberAlert(eventText: String) {
+        val safeText = eventText.filterNot { it.isISOControl() }.trim().take(60)
+        if (safeText.isEmpty()) return
+        val normalized = currentSceneName.lowercase()
+        if (normalized.contains("starting") || normalized == "brb" || normalized.contains("break")) return
+        subscriberAlertFilter?.setText(safeText, 28f, Color.WHITE, Color.TRANSPARENT)
+    }
+
+    fun hideSubscriberAlert() {
+        subscriberAlertFilter?.setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
     }
 
     fun updateSubscriberOverlays(count: String, alert: String) {
@@ -97,7 +111,8 @@ class RockyStreamScenePipeline(
         val normalized = currentSceneName.lowercase()
         if (normalized.contains("starting") || normalized == "brb" || normalized.contains("break")) return
         subscriberCountFilter?.setText("SUBS  " + lastSubscriberCount, 24f, Color.WHITE, Color.TRANSPARENT)
-        subscriberAlertFilter?.setText(lastSubscriberAlert.ifBlank { " " }, 28f, Color.WHITE, Color.TRANSPARENT)
+        // The alert template is displayed only after an event arrives.
+        subscriberAlertFilter?.setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
     }
 
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
