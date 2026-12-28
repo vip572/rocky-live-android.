@@ -1037,7 +1037,7 @@ private fun YouTubeAccountSection(context: Context) {
                             .setRequestedScopes(
                                 listOf(
                                     com.google.android.gms.common.api.Scope(
-                                        "https://www.googleapis.com/auth/youtube"
+                                        "https://www.googleapis.com/auth/youtube.readonly"
                                     )
                                 )
                             )
@@ -1088,6 +1088,66 @@ private fun YouTubeAccountSection(context: Context) {
                 Text(if (busy) "CONNECTING…" else "CONNECT YOUTUBE")
             }
         } else {
+            OutlinedButton(
+                onClick = {
+                    val host = activity
+                    if (host == null) {
+                        message = "Unable to refresh Google authorization from this screen."
+                    } else {
+                        busy = true
+                        message = "Refreshing YouTube access…"
+                        val request = com.google.android.gms.auth.api.identity.AuthorizationRequest
+                            .builder()
+                            .setRequestedScopes(
+                                listOf(
+                                    com.google.android.gms.common.api.Scope(
+                                        "https://www.googleapis.com/auth/youtube.readonly"
+                                    )
+                                )
+                            )
+                            .build()
+                        com.google.android.gms.auth.api.identity.Identity
+                            .getAuthorizationClient(host)
+                            .authorize(request)
+                            .addOnSuccessListener { authorization ->
+                                if (authorization.hasResolution()) {
+                                    val pending = authorization.pendingIntent
+                                    if (pending == null) {
+                                        busy = false
+                                        message = "Google refresh needs approval, but no approval screen was returned."
+                                    } else {
+                                        runCatching {
+                                            androidx.activity.result.IntentSenderRequest.Builder(
+                                                pending.intentSender
+                                            ).build()
+                                        }.onSuccess(authorizationLauncher::launch)
+                                            .onFailure {
+                                                busy = false
+                                                message = "Could not open Google refresh approval."
+                                            }
+                                    }
+                                } else {
+                                    busy = false
+                                    val token = authorization.accessToken
+                                    if (!token.isNullOrBlank() &&
+                                        SecureTokenStore.save(context, "google", token, null)
+                                    ) {
+                                        connected = true
+                                        message = "YouTube access refreshed and securely stored on this device."
+                                    } else {
+                                        message = "Google did not return a refreshed access token."
+                                    }
+                                }
+                            }
+                            .addOnFailureListener {
+                                busy = false
+                                message = "Google access refresh failed. Please try again."
+                            }
+                    }
+                },
+                enabled = !busy && activity != null,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (busy) "REFRESHING…" else "REFRESH YOUTUBE ACCESS") }
             OutlinedButton(
                 onClick = {
                     connected = false
