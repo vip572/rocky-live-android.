@@ -41,6 +41,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_UPDATE_BROWSER_SOURCE = "com.rocky.live.action.UPDATE_BROWSER_SOURCE"
         const val EXTRA_BROWSER_SNAPSHOT_PATH = "browser_snapshot_path"
         const val EXTRA_ACTIVE_SCENE = "active_scene"
+        const val EXTRA_SCENE_BROWSER_ENABLED = "scene_browser_enabled"
         const val ACTION_STREAM_STATUS = "com.rocky.live.action.STREAM_STATUS"
         const val EXTRA_STREAM_STATUS = "stream_status"
         const val ACTION_CAPTURE_STATUS = "com.rocky.live.action.CAPTURE_STATUS"
@@ -123,7 +124,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
                     ?.filterNot { it.isISOControl() }?.trim()?.take(40)
                     ?.takeIf { it.isNotEmpty() } ?: return START_NOT_STICKY
                 pendingActiveScene = sceneName
-                runCatching { pipeline?.updateActiveScene(sceneName) }
+                val browserEnabled = intent.getBooleanExtra(EXTRA_SCENE_BROWSER_ENABLED, false)
+                runCatching { pipeline?.updateActiveScene(sceneName, browserEnabled) }
                     .onFailure { Log.e("RockyStream", "Unable to switch active scene", it) }
                 return START_NOT_STICKY
             }
@@ -218,7 +220,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
             if (!ready) throw IllegalStateException("Video/audio encoder preparation failed")
             pipeline = scenePipeline
             pendingActiveScene?.let { sceneName ->
-                runCatching { scenePipeline.updateActiveScene(sceneName) }
+                runCatching { scenePipeline.updateActiveScene(sceneName, false) }
                     .onFailure { Log.e("RockyStream", "Unable to apply queued scene", it) }
             }
             publishCaptureStatus("READY")
