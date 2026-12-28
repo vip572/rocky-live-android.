@@ -1,0 +1,86 @@
+package com.rocky.live
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.projection.MediaProjection
+import com.pedro.common.ConnectChecker
+import com.pedro.encoder.input.gl.render.filters.\`object\`.ImageFilterRender
+import com.pedro.encoder.input.gl.render.filters.\`object\`.TextFilterRender
+import com.pedro.encoder.input.sources.audio.MicrophoneSource
+import com.pedro.encoder.input.sources.video.NoVideoSource
+import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.library.generic.GenericStream
+
+/**
+ * Scene-to-stream pipeline. ScreenSource is the base layer; text and optional
+ * browser bitmap filters are composited by GL before H.264 encoding and RTMP.
+ */
+class RockyStreamScenePipeline(
+    context: Context,
+    private val connectChecker: ConnectChecker
+) {
+    private val appContext = context.applicationContext
+    private val stream = GenericStream(appContext, connectChecker, NoVideoSource(), MicrophoneSource())
+    private var subscriberCountFilter: TextFilterRender? = null
+    private var subscriberAlertFilter: TextFilterRender? = null
+    private var browserFilter: ImageFilterRender? = null
+    private var prepared = false
+
+    fun prepareScreen(projection: MediaProjection, subscriberCount: String, subscriberAlert: String): Boolean {
+        if (prepared) return true
+        if (!stream.prepareVideo(1280, 720, 1_500_000, fps = 30, iFrameInterval = 2)) return false
+        if (!stream.prepareAudio(44_100, false, 64_000, echoCanceler = false, noiseSuppressor = true)) return false
+        stream.changeVideoSource(ScreenSource(appContext, projection))
+
+        subscriberAlertFilter = TextFilterRender().apply {
+            setText(subscriberAlert.take(60), 28f, Color.WHITE, Color.TRANSPARENT)
+            setScale(0.55f, 0.12f)
+            setPosition(0f, 0.78f)
+        }
+        subscriberCountFilter = TextFilterRender().apply {
+            setText("SUBS  " + subscriberCount.take(9), 24f, Color.WHITE, Color.TRANSPARENT)
+            setScale(0.38f, 0.10f)
+            setPosition(0.56f, -0.78f)
+        }
+        stream.getGlInterface().addFilter(subscriberAlertFilter!!)
+        stream.getGlInterface().addFilter(subscriberCountFilter!!)
+        prepared = true
+        return true
+    }
+
+    fun updateSubscriberOverlays(count: String, alert: String) {
+        subscriberCountFilter?.setText("SUBS  " + count.filter(Char::isDigit).take(9), 24f, Color.WHITE, Color.TRANSPARENT)
+        subscriberAlertFilter?.setText(alert.take(60), 28f, Color.WHITE, Color.TRANSPARENT)
+    }
+
+    /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
+    fun updateBrowserSnapshot(bitmap: Bitmap) {
+        if (!prepared || bitmap.isRecycled) return
+        val safeCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        val filter = browserFilter ?: ImageFilterRender().also {
+            it.setScale(0.55f, 0.38f)
+            it.setPosition(0f, 0f)
+            browserFilter = it
+            stream.getGlInterface().addFilter(it)
+        }
+        filter.setImage(safeCopy)
+    }
+
+    fun startRtmp(endpoint: String) {
+        require(prepared) { "Prepare screen source before starting stream" }
+        require(endpoint.startsWith("rtmp://") || endpoint.startsWith("rtmps://")) {
+            "Only RTMP/RTMPS endpoints are accepted"
+        }
+        stream.startStream(endpoint)
+    }
+
+    fun stop() {
+        runCatching { if (stream.isStreaming) stream.stopStream() }
+        runCatching { stream.release() }
+        prepared = false
+        subscriberCountFilter = null
+        subscriberAlertFilter = null
+        browserFilter = null
+    }
+}
