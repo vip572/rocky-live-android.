@@ -121,7 +121,8 @@ jobs:
           root = tree.getroot()
           permissions = {
               "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+              "android.permission.SYSTEM_ALERT_WINDOW"
           }
           existing = {node.get("{" + android + "}name") for node in root.findall("uses-permission")}
           for permission in sorted(permissions - existing):
