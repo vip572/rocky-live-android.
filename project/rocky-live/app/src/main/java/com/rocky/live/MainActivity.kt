@@ -417,6 +417,15 @@ fun RockyLiveApp() {
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
     val destinations = listOf("YouTube", "Kick")
     var screenCaptureActive by remember { mutableStateOf(false) }
+    var overlayPermissionGranted by remember {
+        mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.M || android.provider.Settings.canDrawOverlays(context))
+    }
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        overlayPermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            android.provider.Settings.canDrawOverlays(context)
+    }
     var rtmpServerUrl by remember { mutableStateOf("rtmp://a.rtmp.youtube.com/live2") }
     var rtmpStreamKey by remember { mutableStateOf("") }
     var streamStartMessage by remember { mutableStateOf("") }
@@ -445,7 +454,10 @@ fun RockyLiveApp() {
                         val status = intent.getStringExtra(ScreenCaptureService.EXTRA_CAPTURE_STATUS) ?: "FAILED"
                         screenCaptureActive = status == "READY"
                         if (status == "FAILED") {
-                            streamStartMessage = "Screen capture could not start. Please grant permission and try again."
+                            val detail = intent.getStringExtra(ScreenCaptureService.EXTRA_CAPTURE_MESSAGE)
+                            streamStartMessage = detail?.takeIf { it.isNotBlank() }
+                                ?.let { "Screen capture failed: " + it.take(140) }
+                                ?: "Screen capture could not start. Please grant permission and try again."
                         } else if (status == "STOPPED") {
                             streamStartMessage = "Screen capture stopped."
                         } else if (status == "READY") {
@@ -674,8 +686,19 @@ fun RockyLiveApp() {
             }
             screenCaptureActive = false
             streamStartMessage = "Preparing screen capture…"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
-            else context.startService(serviceIntent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
+            }.onFailure { error ->
+                screenCaptureActive = false
+                streamStartMessage = when (error) {
+                    is SecurityException -> "Android blocked screen capture startup. Check Screen Capture and foreground-service permissions."
+                    else -> "Unable to start screen capture: " + (error.message ?: "unknown system error").take(120)
+                }
+            }
         } else {
             screenCaptureActive = false
             streamStartMessage = "Screen capture permission was not granted."
@@ -1024,6 +1047,31 @@ fun RockyLiveApp() {
                                 Text("APP SETTINGS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text("ROCKY LIVE", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 Text("Application ID: com.rocky.live", color = Muted, fontSize = 11.sp)
+                                HorizontalDivider(color = Color(0xFF293548))
+                                Text("Display over other apps", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (overlayPermissionGranted) "Overlay permission is enabled."
+                                    else "Enable this only if you want ROCKY LIVE floating controls. It is not required for screen capture.",
+                                    color = if (overlayPermissionGranted) Accent else Muted,
+                                    fontSize = 11.sp
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        overlayPermissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                                            android.provider.Settings.canDrawOverlays(context)
+                                        if (!overlayPermissionGranted) {
+                                            val overlayIntent = Intent(
+                                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:" + context.packageName)
+                                            )
+                                            runCatching { overlayPermissionLauncher.launch(overlayIntent) }
+                                                .onFailure { streamStartMessage = "Unable to open overlay permission settings." }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (overlayPermissionGranted) "OVERLAY PERMISSION ENABLED" else "GRANT OVERLAY PERMISSION")
+                                }
                                 HorizontalDivider(color = Color(0xFF293548))
                                 Text("Security", color = Color.White, fontWeight = FontWeight.SemiBold)
                                 Text("Encrypted local token storage and OAuth PKCE helpers are present. Provider login, refresh and server-side token exchange still require integration and verification.", color = Muted, fontSize = 11.sp)
