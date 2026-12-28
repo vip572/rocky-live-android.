@@ -33,6 +33,11 @@ jobs:
       - name: Extract project ZIP
         run: unzip ROCKY_LIVE_Android_Starter.zip -d source
 
+      - name: Apply updated Rocky Live app source
+        run: |
+          mkdir -p source/rocky-live/app/src/main/java/com/rocky/live
+          cp project/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt source/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt
+
       - name: Align Java and Kotlin JVM targets
         working-directory: source/rocky-live
         run: |
