@@ -377,6 +377,16 @@ fun RockyLiveApp() {
             }
         }
     }
+    val sceneScreenEnabled = remember {
+        val saved = studioPrefs.getString("scene_screen_enabled", "").orEmpty()
+            .split("\n").filter { it.isNotBlank() }.toSet()
+        mutableStateMapOf<String, Boolean>().apply {
+            scenes.forEach { scene ->
+                val defaultEnabled = !scene.lowercase().let { it.contains("starting") || it == "brb" || it.contains("break") }
+                put(scene, if (studioPrefs.contains("scene_screen_enabled")) scene in saved else defaultEnabled)
+            }
+        }
+    }
     var activeScene by remember {
         mutableStateOf(studioPrefs.getString("active_scene", null)?.takeIf { it in initialScenes } ?: initialScenes.first())
     }
@@ -477,13 +487,14 @@ fun RockyLiveApp() {
     }
 
     LaunchedEffect(
-        scenes.toList(), sceneBrowserEnabled.toMap(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
+        scenes.toList(), sceneBrowserEnabled.toMap(), sceneScreenEnabled.toMap(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
         screenCaptureActive
     ) {
         studioPrefs.edit()
             .putString("scene_names", scenes.joinToString("\n"))
             .putString("active_scene", activeScene)
             .putString("scene_browser_enabled", sceneBrowserEnabled.filterValues { it }.keys.joinToString("\n"))
+            .putString("scene_screen_enabled", sceneScreenEnabled.filterValues { it }.keys.joinToString("\n"))
             .putString("resolution", resolution)
             .putBoolean("privacy_shield", shieldEnabled)
             .putString("browser_url", browserUrl)
@@ -494,6 +505,7 @@ fun RockyLiveApp() {
                 action = ScreenCaptureService.ACTION_UPDATE_SCENE
                 putExtra(ScreenCaptureService.EXTRA_ACTIVE_SCENE, activeScene)
                 putExtra(ScreenCaptureService.EXTRA_SCENE_BROWSER_ENABLED, sceneBrowserEnabled[activeScene] == true && browserAdded)
+                putExtra(ScreenCaptureService.EXTRA_SCENE_SCREEN_ENABLED, sceneScreenEnabled[activeScene] != false)
             })
             context.startService(Intent(context, ScreenCaptureService::class.java).apply {
                 action = ScreenCaptureService.ACTION_UPDATE_PRIVACY_SHIELD
@@ -715,7 +727,7 @@ fun RockyLiveApp() {
                                     Text("CREATE SCENE")
                                 }
                                 OutlinedButton(
-                                    onClick = { if (scenes.size > 1) { sceneBrowserEnabled.remove(activeScene); scenes.remove(activeScene); activeScene = scenes.first() } },
+                                    onClick = { if (scenes.size > 1) { sceneBrowserEnabled.remove(activeScene); sceneScreenEnabled.remove(activeScene); scenes.remove(activeScene); activeScene = scenes.first() } },
                                     enabled = scenes.size > 1,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -733,7 +745,7 @@ fun RockyLiveApp() {
                                         .background(Color(0xFF05080D), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (browserAdded) {
+                                    if (browserAdded && sceneBrowserEnabled[activeScene] == true) {
                                         AndroidView(
                                             modifier = Modifier.fillMaxSize(),
                                             factory = { viewContext ->
@@ -777,6 +789,14 @@ fun RockyLiveApp() {
                             PanelCard {
                                 Text("SCENE SOURCES", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text("Active scene: $activeScene", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Screen / game capture in this scene", color = Color.White, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                                    Switch(
+                                        checked = sceneScreenEnabled[activeScene] != false,
+                                        onCheckedChange = { enabled -> sceneScreenEnabled[activeScene] = enabled }
+                                    )
+                                }
+                                Text("Turn screen capture off for Starting Soon or BRB scenes while keeping the stream active.", color = Muted, fontSize = 10.sp)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Browser source in this scene", color = Color.White, modifier = Modifier.weight(1f), fontSize = 12.sp)
                                     Switch(
@@ -924,7 +944,9 @@ fun RockyLiveApp() {
                     val name = newSceneName.trim()
                     if (name.isNotEmpty() && name.length <= 40 && scenes.size < 20 && scenes.none { it.equals(name, ignoreCase = true) }) {
                         scenes.add(name)
-                        sceneBrowserEnabled[name] = !name.lowercase().let { it.contains("starting") || it == "brb" || it.contains("break") }
+                        val showSources = !name.lowercase().let { it.contains("starting") || it == "brb" || it.contains("break") }
+                        sceneBrowserEnabled[name] = showSources
+                        sceneScreenEnabled[name] = showSources
                         activeScene = name
                     }
                     dialog = ""
