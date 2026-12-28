@@ -230,6 +230,7 @@ fun RockyLiveApp() {
     var screenCaptureActive by remember { mutableStateOf(false) }
     var rtmpEndpoint by remember { mutableStateOf("") }
     var streamStartMessage by remember { mutableStateOf("") }
+    var streamActive by remember { mutableStateOf(false) }
     val projectionManager = remember(context) {
         context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
@@ -344,11 +345,30 @@ fun RockyLiveApp() {
                             }
                         }
                         item {
-                            Button(onClick = { dialog = "stream_setup" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                                Icon(Icons.Default.Podcasts, null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("START STREAM", fontWeight = FontWeight.Black)
+                            if (!streamActive) {
+                                Button(onClick = { dialog = "stream_setup" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                                    Icon(Icons.Default.Podcasts, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("START STREAM", fontWeight = FontWeight.Black)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        val stopIntent = Intent(context, ScreenCaptureService::class.java).apply {
+                                            action = ScreenCaptureService.ACTION_STOP_STREAM
+                                        }
+                                        runCatching { context.startService(stopIntent) }
+                                            .onSuccess { streamActive = false; streamStartMessage = "Stop request sent. Verify the platform dashboard." }
+                                            .onFailure { streamStartMessage = "Stop request failed. Check capture service." }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                ) {
+                                    Icon(Icons.Default.StopCircle, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("STOP STREAM", fontWeight = FontWeight.Black)
+                                }
                             }
+                            if (streamStartMessage.isNotBlank()) Text(streamStartMessage, color = Muted, fontSize = 10.sp)
                         }
                     }
                     "Scenes" -> {
@@ -638,6 +658,8 @@ fun RockyLiveApp() {
                             else context.startService(streamIntent)
                         }.onSuccess {
                             streamStartMessage = "Stream start requested. Check the platform live dashboard to confirm it is live."
+                            streamActive = true
+                            rtmpEndpoint = ""
                             dialog = ""
                         }.onFailure {
                             streamStartMessage = "Could not send the stream request. Stop capture and try again."
