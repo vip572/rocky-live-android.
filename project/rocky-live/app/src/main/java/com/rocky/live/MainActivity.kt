@@ -286,7 +286,7 @@ fun RockyLiveApp() {
     }
     LaunchedEffect(
         scenes.toList(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
-        subscriberCount, subscriberAlert, showSubscriberAlert
+        subscriberCount, subscriberAlert, showSubscriberAlert, screenCaptureActive
     ) {
         studioPrefs.edit()
             .putString("scene_names", scenes.joinToString("\n"))
@@ -304,6 +304,10 @@ fun RockyLiveApp() {
                 action = ScreenCaptureService.ACTION_UPDATE_OVERLAYS
                 putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_COUNT, subscriberCount)
                 putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_ALERT, subscriberAlert)
+            })
+            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_UPDATE_SCENE
+                putExtra(ScreenCaptureService.EXTRA_ACTIVE_SCENE, activeScene)
             })
         }
     }
