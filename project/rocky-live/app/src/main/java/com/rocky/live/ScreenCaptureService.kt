@@ -102,13 +102,21 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 return START_NOT_STICKY
             }
             ACTION_STOP_STREAM -> {
-                runCatching { pipeline?.stopStreaming() }
-                    .onFailure { Log.e("RockyStream", "Unable to stop RTMP stream", it) }
-                publishStatus("OFFLINE")
+                val activePipeline = pipeline
+                if (activePipeline == null) {
+                    publishStatus("OFFLINE")
+                    return START_NOT_STICKY
+                }
+                runCatching { activePipeline.stopStreaming() }
+                    .onFailure {
+                        Log.e("RockyStream", "Unable to stop RTMP stream", it)
+                        publishStatus("FAILED")
+                    }
+                // The RTMP callback publishes OFFLINE after the transport disconnects.
                 return START_NOT_STICKY
             }
             ACTION_START_STREAM -> {
-                val endpoint = intent.getStringExtra(EXTRA_RTMP_ENDPOINT)
+                val endpoint = intent.getStringExtra(EXTRA_RTMP_ENDPOINT)?.trim()
                 if (endpoint.isNullOrBlank()) {
                     publishStatus("FAILED")
                     return START_NOT_STICKY
@@ -120,8 +128,9 @@ class ScreenCaptureService : Service(), ConnectChecker {
                     return START_NOT_STICKY
                 }
                 return try {
-                    publishStatus("CONNECTING")
+                    // startRtmp validates the RTMP(S) URI and rejects an already active stream.
                     activePipeline.startRtmp(endpoint)
+                    publishStatus("CONNECTING")
                     START_NOT_STICKY
                 } catch (error: Exception) {
                     // Never include the endpoint in logs: it can contain a private stream key.
