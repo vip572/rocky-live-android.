@@ -541,7 +541,7 @@ fun RockyLiveApp() {
                                         Text("SUBS  $subscriberCount", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp), fontSize = 10.sp)
                                     }
                                 }
-                                Text("Preview shows scene graphics and overlays. Actual screen/game capture will be connected to the broadcast compositor.", color = Muted, fontSize = 10.sp)
+                                Text("Scene selection updates the outgoing compositor: Starting Soon and BRB hide subscriber overlays; Gameplay and custom scenes show them.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
@@ -594,7 +594,7 @@ fun RockyLiveApp() {
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("STOP SCREEN CAPTURE") }
                                 }
-                                Text("Scene overlays are prepared for the stream compositor. RTMP transmission still needs a valid platform stream endpoint.", color = Muted, fontSize = 10.sp)
+                                Text("Screen/game capture is the shared base source. Scene profile changes are applied to the encoded stream while capture is active; browser-source compositing is still pending.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
