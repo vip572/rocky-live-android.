@@ -1,6 +1,8 @@
 package com.rocky.live
 
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -10,6 +12,8 @@ import android.os.Looper
 import android.view.SurfaceView
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.content.Context
 import android.media.projection.MediaProjectionManager
@@ -19,6 +23,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +82,15 @@ fun RockyLiveApp() {
     var activeScene by remember { mutableStateOf("Gameplay") }
     var newSceneName by remember { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
+    var overlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
+
+    LaunchedEffect(imageUri) {
+        val uri = imageUri
+        overlayBitmap = if (uri == null) null else withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+        }
+    }
 
     LaunchedEffect(screenCaptureOn) {
         if (!screenCaptureOn) {
@@ -158,6 +172,9 @@ fun RockyLiveApp() {
                                     update = { previewSurface = it },
                                     modifier = Modifier.fillMaxSize()
                                 )
+                                if (!shieldActive && overlayBitmap != null) {
+                                    Image(bitmap = overlayBitmap!!.asImageBitmap(), contentDescription = "Stream image overlay", contentScale = ContentScale.Fit, modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.38f).padding(10.dp))
+                                }
                                 if (overlayText.isNotBlank() && !shieldActive) {
                                     Text(overlayText, color = Accent, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
                                 }
@@ -276,7 +293,7 @@ fun RockyLiveApp() {
                         ActionTile("T", "Text overlay", Modifier.weight(1f)) { dialog = "text" }
                         ActionTile("▧", "Image overlay", Modifier.weight(1f)) { imagePicker.launch("image/*") }
                     }
-                    if (imageUri != null) Text("Image selected: ready for overlay-engine integration", color = Accent, fontSize = 11.sp)
+                    if (imageUri != null) Text(if (overlayBitmap != null) "Image overlay is visible in preview." else "Loading image overlay...", color = Accent, fontSize = 11.sp)
                 }
                 item {
                     Section("LIVE CONTROLS")
