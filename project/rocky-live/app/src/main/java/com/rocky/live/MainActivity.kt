@@ -390,6 +390,17 @@ fun RockyLiveApp() {
     var activeScene by remember {
         mutableStateOf(studioPrefs.getString("active_scene", null)?.takeIf { it in initialScenes } ?: initialScenes.first())
     }
+    val sceneBrowserUrls = remember {
+        val saved = runCatching {
+            JSONObject(studioPrefs.getString("scene_browser_urls", "{}") ?: "{}")
+        }.getOrNull()
+        mutableStateMapOf<String, String>().apply {
+            scenes.forEach { scene ->
+                put(scene, saved?.optString(scene)?.takeIf { it.startsWith("https://") } ?: browserUrl)
+            }
+        }
+    }
+    val activeBrowserUrl = sceneBrowserUrls[activeScene] ?: browserUrl
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
     val destinations = listOf("YouTube", "Kick")
     var screenCaptureActive by remember { mutableStateOf(false) }
@@ -487,7 +498,7 @@ fun RockyLiveApp() {
     }
 
     LaunchedEffect(
-        scenes.toList(), sceneBrowserEnabled.toMap(), sceneScreenEnabled.toMap(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
+        scenes.toList(), sceneBrowserEnabled.toMap(), sceneScreenEnabled.toMap(), sceneBrowserUrls.toMap(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
         screenCaptureActive
     ) {
         studioPrefs.edit()
@@ -495,6 +506,9 @@ fun RockyLiveApp() {
             .putString("active_scene", activeScene)
             .putString("scene_browser_enabled", sceneBrowserEnabled.filterValues { it }.keys.joinToString("\n"))
             .putString("scene_screen_enabled", sceneScreenEnabled.filterValues { it }.keys.joinToString("\n"))
+            .putString("scene_browser_urls", JSONObject().apply {
+                sceneBrowserUrls.forEach { (scene, url) -> put(scene, url) }
+            }.toString())
             .putString("resolution", resolution)
             .putBoolean("privacy_shield", shieldEnabled)
             .putString("browser_url", browserUrl)
@@ -517,7 +531,7 @@ fun RockyLiveApp() {
     // Capture from a dedicated persistent WebView, so the browser source keeps
     // updating even when the user leaves the Scenes tab. Keep the frame rate
     // bounded to reduce CPU, memory and encoder pressure on lower-RAM phones.
-    LaunchedEffect(browserAdded, browserUrl, browserPageReady, screenCaptureActive, activeScene, sceneBrowserEnabled[activeScene]) {
+    LaunchedEffect(browserAdded, activeBrowserUrl, browserPageReady, screenCaptureActive, activeScene, sceneBrowserEnabled[activeScene]) {
         // Wait for the page to finish loading; never stream an initial blank frame.
         while (browserAdded && browserPageReady && screenCaptureActive && sceneBrowserEnabled[activeScene] == true) {
             val webView = browserCaptureWebView
@@ -727,7 +741,7 @@ fun RockyLiveApp() {
                                     Text("CREATE SCENE")
                                 }
                                 OutlinedButton(
-                                    onClick = { if (scenes.size > 1) { sceneBrowserEnabled.remove(activeScene); sceneScreenEnabled.remove(activeScene); scenes.remove(activeScene); activeScene = scenes.first() } },
+                                    onClick = { if (scenes.size > 1) { sceneBrowserEnabled.remove(activeScene); sceneScreenEnabled.remove(activeScene); sceneBrowserUrls.remove(activeScene); scenes.remove(activeScene); activeScene = scenes.first() } },
                                     enabled = scenes.size > 1,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -764,21 +778,21 @@ fun RockyLiveApp() {
                                                             return request.url.scheme != "https"
                                                         }
                                                     }
-                                                    loadUrl(browserUrl)
+                                                    loadUrl(activeBrowserUrl)
                                                 }
                                             },
                                             update = { webView ->
-                                                if (webView.url != browserUrl) {
-                        browserPageReady = false
-                        webView.loadUrl(browserUrl)
-                    }
+                                                if (webView.url != activeBrowserUrl) {
+                                                    browserPageReady = false
+                                                    webView.loadUrl(activeBrowserUrl)
+                                                }
                                             }
                                         )
                                     } else {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                             Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(30.dp))
                                             Text(activeScene.uppercase(), color = Color.White, fontWeight = FontWeight.Black)
-                                            Text("Add a source to build this scene", color = Muted, fontSize = 9.sp)
+                                            Text(if (sceneScreenEnabled[activeScene] == true) "Screen capture source enabled" else "No visible source in this scene", color = Muted, fontSize = 9.sp)
                                         }
                                     }
                                 }
@@ -814,11 +828,11 @@ fun RockyLiveApp() {
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("Browser source", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                        Text(if (browserAdded) browserUrl else "Not added", color = Muted, fontSize = 10.sp)
+                                        Text(if (browserAdded) activeBrowserUrl else "Not added", color = Muted, fontSize = 10.sp)
                                     }
                                     if (browserAdded) TextButton(onClick = { browserAdded = false }) { Text("REMOVE") }
                                 }
-                                OutlinedButton(onClick = { dialog = "browser" }, modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { browserUrl = activeBrowserUrl; dialog = "browser" }, modifier = Modifier.fillMaxWidth()) {
                                     Icon(Icons.Default.Language, null)
                                     Spacer(Modifier.width(6.dp))
                                     Text(if (browserAdded) "EDIT BROWSER SOURCE" else "ADD BROWSER SOURCE")
@@ -914,11 +928,11 @@ fun RockyLiveApp() {
                                 browserPageReady = url.startsWith("https://")
                             }
                         }
-                        loadUrl(browserUrl)
+                        loadUrl(activeBrowserUrl)
                     }
                 },
                 update = { webView ->
-                    if (webView.url != browserUrl) webView.loadUrl(browserUrl)
+                    if (webView.url != activeBrowserUrl) webView.loadUrl(activeBrowserUrl)
                 }
             )
         }
@@ -947,6 +961,7 @@ fun RockyLiveApp() {
                         val showSources = !name.lowercase().let { it.contains("starting") || it == "brb" || it.contains("break") }
                         sceneBrowserEnabled[name] = showSources
                         sceneScreenEnabled[name] = showSources
+                        sceneBrowserUrls[name] = activeBrowserUrl
                         activeScene = name
                     }
                     dialog = ""
@@ -971,6 +986,8 @@ fun RockyLiveApp() {
                 TextButton(onClick = {
                     val candidate = browserUrl.trim()
                     if (runCatching { Uri.parse(candidate).let { it.scheme == "https" && !it.host.isNullOrBlank() } }.getOrDefault(false)) {
+                        browserUrl = candidate
+                        sceneBrowserUrls[activeScene] = candidate
                         browserUrl = candidate
                         browserAdded = true
                         dialog = ""
