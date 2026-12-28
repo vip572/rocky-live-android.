@@ -30,6 +30,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_STOP = "com.rocky.live.action.STOP_SCREEN_CAPTURE"
         const val ACTION_START_STREAM = "com.rocky.live.action.START_STREAM"
         const val ACTION_STOP_STREAM = "com.rocky.live.action.STOP_STREAM"
+        const val ACTION_UPDATE_OVERLAYS = "com.rocky.live.action.UPDATE_OVERLAYS"
         const val ACTION_STREAM_STATUS = "com.rocky.live.action.STREAM_STATUS"
         const val EXTRA_STREAM_STATUS = "stream_status"
         private const val CHANNEL_ID = "rocky_screen_capture"
@@ -46,6 +47,13 @@ class ScreenCaptureService : Service(), ConnectChecker {
             ACTION_STOP -> {
                 stopPipeline()
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE_OVERLAYS -> {
+                val count = intent.getStringExtra(EXTRA_SUBSCRIBER_COUNT) ?: "0"
+                val alert = intent.getStringExtra(EXTRA_SUBSCRIBER_ALERT) ?: "NEW SUBSCRIBER!"
+                runCatching { pipeline?.updateSubscriberOverlays(count, alert) }
+                    .onFailure { Log.e("RockyStream", "Unable to update subscriber overlays", it) }
                 return START_NOT_STICKY
             }
             ACTION_STOP_STREAM -> {
