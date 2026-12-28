@@ -130,7 +130,7 @@ private object OAuthPkce {
 
 private object SecureTokenStore {
     private const val PREFS_NAME = "rocky_live_secure_tokens"
-    private val allowedProviders = setOf("google", "kick")
+    private val allowedProviders = setOf("google")
 
     private fun entry(provider: String, kind: String): String {
         require(provider in allowedProviders)
@@ -317,7 +317,7 @@ private val Bg = Color(0xFF090D14)
 private val Panel = Color(0xFF151C28)
 private val Accent = Color(0xFFFF8A1F)
 private val Muted = Color(0xFF9AA7B8)
-private val destinations = listOf("YouTube Full Live", "YouTube Vertical Live", "Kick")
+private val destinations = listOf("YouTube Full Live", "YouTube Vertical Live")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -415,7 +415,7 @@ fun RockyLiveApp() {
         }
     }
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
-    val destinations = listOf("YouTube", "Kick")
+    val destinations = listOf("YouTube")
     var screenCaptureActive by remember { mutableStateOf(false) }
     var overlayPermissionGranted by remember {
         mutableStateOf(Build.VERSION.SDK_INT < Build.VERSION_CODES.M || android.provider.Settings.canDrawOverlays(context))
@@ -1021,7 +1021,7 @@ fun RockyLiveApp() {
                                 Icon(Icons.Default.Chat, null, tint = Accent, modifier = Modifier.size(34.dp))
                                 Text("LIVE CHAT", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(liveChatStatus, color = Muted, fontSize = 11.sp)
-                                Text("YouTube chat loads from the connected account while a YouTube stream is LIVE. Kick chat still needs Kick OAuth and its chat connection.", color = Muted, fontSize = 10.sp)
+                                Text("YouTube chat loads from the connected account while a YouTube stream is LIVE.", color = Muted, fontSize = 10.sp)
                                 OutlinedButton(
                                     onClick = {
                                         liveChatRetryKey += 1
