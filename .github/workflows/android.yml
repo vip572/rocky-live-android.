@@ -59,6 +59,12 @@ jobs:
               path.write_text(text)
           PY
 
+      - name: Show Kotlin compile context
+        working-directory: source/rocky-live
+        run: |
+          echo "---- MainActivity.kt lines 120-140 ----"
+          nl -ba app/src/main/java/com/rocky/live/MainActivity.kt | sed -n '120,140p'
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
