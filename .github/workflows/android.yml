@@ -65,6 +65,20 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           PY
 
+      - name: Inspect extracted Android project configuration
+        working-directory: source/rocky-live
+        run: |
+          echo "---- Android project Gradle configuration ----"
+          sed -n '1,240p' build.gradle.kts
+          echo "---- App Gradle dependencies and build settings ----"
+          sed -n '1,260p' app/build.gradle.kts
+          echo "---- Android manifest ----"
+          sed -n '1,240p' app/src/main/AndroidManifest.xml
+          echo "---- Gradle properties ----"
+          cat gradle.properties
+          echo "---- Settings ----"
+          cat settings.gradle.kts
+
       - name: Add microphone permission to Android manifest
         working-directory: source/rocky-live
         run: |
