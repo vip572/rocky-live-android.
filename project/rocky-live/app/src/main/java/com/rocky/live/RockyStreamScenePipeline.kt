@@ -26,6 +26,7 @@ class RockyStreamScenePipeline(
     private var subscriberCountFilter: TextFilterRender? = null
     private var subscriberAlertFilter: TextFilterRender? = null
     private var browserFilter: ImageFilterRender? = null
+    private var activeSceneFilter: TextFilterRender? = null
     private var prepared = false
 
     fun prepareScreen(projection: MediaProjection, subscriberCount: String, subscriberAlert: String): Boolean {
@@ -46,8 +47,22 @@ class RockyStreamScenePipeline(
         }
         stream.getGlInterface().addFilter(subscriberAlertFilter!!)
         stream.getGlInterface().addFilter(subscriberCountFilter!!)
+        activeSceneFilter = TextFilterRender().apply {
+            setText("SCENE  GAMEPLAY", 20f, Color.WHITE, Color.TRANSPARENT)
+            setScale(0.48f, 0.09f)
+            setPosition(-0.52f, 0.82f)
+        }
+        stream.getGlInterface().addFilter(activeSceneFilter!!)
         prepared = true
         return true
+    }
+
+    /** Update the active scene label in the encoded GL composition. */
+    fun updateActiveScene(sceneName: String) {
+        val safeName = sceneName.filterNot { it.isISOControl() }.trim().take(28)
+        if (safeName.isNotEmpty()) {
+            activeSceneFilter?.setText("SCENE  " + safeName.uppercase(), 20f, Color.WHITE, Color.TRANSPARENT)
+        }
     }
 
     fun updateSubscriberOverlays(count: String, alert: String) {
@@ -93,5 +108,6 @@ class RockyStreamScenePipeline(
         subscriberCountFilter = null
         subscriberAlertFilter = null
         browserFilter = null
+        activeSceneFilter = null
     }
 }
