@@ -15,6 +15,7 @@ import android.view.SurfaceView
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.view.WindowManager
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -291,6 +292,23 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RockyLiveApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Protect ROCKY LIVE's own UI from screenshots and MediaProjection capture.
+    // This does not hide notifications or content belonging to other apps.
+    DisposableEffect(context, shieldEnabled) {
+        val window = (context as? android.app.Activity)?.window
+        val originalSecure = window?.let {
+            (it.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        } ?: false
+        if (shieldEnabled) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (originalSecure) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     val studioPrefs = remember(context) {
         context.getSharedPreferences("rocky_live_studio_settings", Context.MODE_PRIVATE)
     }
@@ -561,11 +579,11 @@ fun RockyLiveApp() {
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("PRIVACY SHIELD", color = Color.White, fontWeight = FontWeight.Bold)
-                                        Text("Outgoing-stream protection integration pending", color = Muted, fontSize = 10.sp)
+                                        Text("Protects ROCKY LIVE screens from screenshots and screen capture", color = Muted, fontSize = 10.sp)
                                     }
                                     Switch(checked = shieldEnabled, onCheckedChange = { shieldEnabled = it })
                                 }
-                                Text("Control is a UI setting only until the broadcast pipeline is connected. It does not currently block stream output.", color = Muted, fontSize = 10.sp)
+                                Text("Protects this app's own screens. Android does not let this switch hide other apps' notifications or guarantee that all external content is private.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
