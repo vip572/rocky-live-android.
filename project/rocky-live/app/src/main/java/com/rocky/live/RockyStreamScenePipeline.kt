@@ -37,8 +37,22 @@ class RockyStreamScenePipeline(
 
     fun prepareScreen(projection: MediaProjection): Boolean {
         if (prepared) return true
-        if (!stream.prepareVideo(1280, 720, 1_500_000, fps = 30, iFrameInterval = 2)) return false
-        if (!stream.prepareAudio(44_100, false, 64_000, echoCanceler = false, noiseSuppressor = true)) return false
+        if (!stream.prepareVideo(1280, 720, 1_500_000, fps = 30, iFrameInterval = 2)) {
+            android.util.Log.e("RockyStream", "Video encoder preparation failed")
+            return false
+        }
+        // Screen capture must not depend on microphone permission. Audio is optional:
+        // if RECORD_AUDIO is denied or the audio device cannot be initialized, keep
+        // the video pipeline available instead of stopping the entire capture service.
+        runCatching {
+            stream.prepareAudio(44_100, false, 64_000, echoCanceler = false, noiseSuppressor = true)
+        }.onFailure {
+            android.util.Log.w("RockyStream", "Microphone audio unavailable; continuing with video-only capture", it)
+        }.onSuccess { audioReady ->
+            if (!audioReady) {
+                android.util.Log.w("RockyStream", "Microphone audio preparation was rejected; continuing with video-only capture")
+            }
+        }
         stream.changeVideoSource(ScreenSource(appContext, projection))
 
         // Insert before text/browser overlays so hidden screen scenes keep their titles visible.
