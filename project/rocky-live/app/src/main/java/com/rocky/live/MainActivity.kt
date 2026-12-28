@@ -768,6 +768,16 @@ fun RockyLiveApp() {
 }
 
 
+
+private fun Context.findComponentActivity(): ComponentActivity? {
+    var current: Context = this
+    while (current is android.content.ContextWrapper) {
+        if (current is ComponentActivity) return current
+        current = current.baseContext
+    }
+    return current as? ComponentActivity
+}
+
 /**
  * YouTube authorization through Google Identity Services.
  * Access tokens are encrypted with Android Keystore by SecureTokenStore.
@@ -776,7 +786,7 @@ fun RockyLiveApp() {
  */
 @Composable
 private fun YouTubeAccountSection(context: Context) {
-    val activity = context as? ComponentActivity
+    val activity = context.findComponentActivity()
     var connected by remember(context) {
         mutableStateOf(SecureTokenStore.read(context, "google") != null)
     }
