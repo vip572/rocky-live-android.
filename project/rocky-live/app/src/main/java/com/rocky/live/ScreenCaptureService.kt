@@ -33,6 +33,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_UPDATE_OVERLAYS = "com.rocky.live.action.UPDATE_OVERLAYS"
         const val ACTION_STREAM_STATUS = "com.rocky.live.action.STREAM_STATUS"
         const val EXTRA_STREAM_STATUS = "stream_status"
+        const val ACTION_CAPTURE_STATUS = "com.rocky.live.action.CAPTURE_STATUS"
+        const val EXTRA_CAPTURE_STATUS = "capture_status"
         private const val CHANNEL_ID = "rocky_screen_capture"
         private const val NOTIFICATION_ID = 4102
     }
@@ -46,6 +48,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopPipeline()
+                publishCaptureStatus("STOPPED")
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -126,9 +129,11 @@ class ScreenCaptureService : Service(), ConnectChecker {
             )
             if (!ready) throw IllegalStateException("Video/audio encoder preparation failed")
             pipeline = scenePipeline
+            publishCaptureStatus("READY")
             START_NOT_STICKY
         } catch (error: Exception) {
             Log.e("RockyStream", "Unable to prepare capture pipeline", error)
+            publishCaptureStatus("FAILED")
             stopPipeline()
             stopSelf()
             START_NOT_STICKY
@@ -165,6 +170,13 @@ class ScreenCaptureService : Service(), ConnectChecker {
         sendBroadcast(Intent(ACTION_STREAM_STATUS).apply {
             setPackage(packageName)
             putExtra(EXTRA_STREAM_STATUS, status)
+        })
+    }
+
+    private fun publishCaptureStatus(status: String) {
+        sendBroadcast(Intent(ACTION_CAPTURE_STATUS).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_CAPTURE_STATUS, status)
         })
     }
 
