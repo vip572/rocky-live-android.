@@ -357,6 +357,7 @@ fun RockyLiveApp() {
     var browserAdded by remember { mutableStateOf(studioPrefs.getBoolean("browser_added", false)) }
     var browserWebView by remember { mutableStateOf<WebView?>(null) }
     var browserCaptureWebView by remember { mutableStateOf<WebView?>(null) }
+    var browserPageReady by remember { mutableStateOf(false) }
     val initialScenes = remember(studioPrefs) {
         studioPrefs.getString("scene_names", null)
             ?.split("\n")
@@ -504,9 +505,9 @@ fun RockyLiveApp() {
     // Capture from a dedicated persistent WebView, so the browser source keeps
     // updating even when the user leaves the Scenes tab. Keep the frame rate
     // bounded to reduce CPU, memory and encoder pressure on lower-RAM phones.
-    LaunchedEffect(browserAdded, browserUrl, screenCaptureActive, activeScene, sceneBrowserEnabled[activeScene]) {
-        // Render only for the active scene that actually uses the browser source.
-        while (browserAdded && screenCaptureActive && sceneBrowserEnabled[activeScene] == true) {
+    LaunchedEffect(browserAdded, browserUrl, browserPageReady, screenCaptureActive, activeScene, sceneBrowserEnabled[activeScene]) {
+        // Wait for the page to finish loading; never stream an initial blank frame.
+        while (browserAdded && browserPageReady && screenCaptureActive && sceneBrowserEnabled[activeScene] == true) {
             val webView = browserCaptureWebView
             if (webView != null) {
                 runCatching {
@@ -755,7 +756,10 @@ fun RockyLiveApp() {
                                                 }
                                             },
                                             update = { webView ->
-                                                if (webView.url != browserUrl) webView.loadUrl(browserUrl)
+                                                if (webView.url != browserUrl) {
+                        browserPageReady = false
+                        webView.loadUrl(browserUrl)
+                    }
                                             }
                                         )
                                     } else {
@@ -883,6 +887,12 @@ fun RockyLiveApp() {
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                                 request.url.scheme != "https"
+                            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                                browserPageReady = false
+                            }
+                            override fun onPageFinished(view: WebView, url: String) {
+                                browserPageReady = url.startsWith("https://")
+                            }
                         }
                         loadUrl(browserUrl)
                     }
