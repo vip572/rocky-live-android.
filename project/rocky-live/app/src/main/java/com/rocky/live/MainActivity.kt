@@ -30,6 +30,8 @@ import javax.crypto.spec.GCMParameterSpec
 import java.security.MessageDigest
 import java.security.SecureRandom
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.media.projection.MediaProjectionManager
 import android.Manifest
 import android.content.pm.PackageManager
@@ -244,6 +246,29 @@ fun RockyLiveApp() {
     var rtmpEndpoint by remember { mutableStateOf("") }
     var streamStartMessage by remember { mutableStateOf("") }
     var streamActive by remember { mutableStateOf(false) }
+    var streamStatus by remember { mutableStateOf("OFFLINE") }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                if (intent?.action == ScreenCaptureService.ACTION_STREAM_STATUS) {
+                    val status = intent.getStringExtra(ScreenCaptureService.EXTRA_STREAM_STATUS) ?: "OFFLINE"
+                    streamStatus = status
+                    streamActive = status == "CONNECTING" || status == "LIVE"
+                    streamStartMessage = when (status) {
+                        "LIVE" -> "Streaming connection established."
+                        "CONNECTING" -> "Connecting to streaming platform…"
+                        "FAILED" -> "Stream connection failed. Check the platform URL and stream key."
+                        else -> if (streamStatus == "OFFLINE") "Stream is offline." else ""
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter(ScreenCaptureService.ACTION_STREAM_STATUS)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
     LaunchedEffect(
         scenes.toList(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
         subscriberCount, subscriberAlert, showSubscriberAlert
@@ -326,7 +351,7 @@ fun RockyLiveApp() {
                             Text("MOBILE STREAMING STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                         }
                         Surface(color = Color(0xFF202B39), shape = RoundedCornerShape(50)) {
-                            Text("OFFLINE", color = Muted, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(streamStatus, color = if (streamStatus == "LIVE") Color(0xFF55D68B) else if (streamStatus == "FAILED") Color(0xFFFF6B6B) else Muted, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -388,7 +413,7 @@ fun RockyLiveApp() {
                                             action = ScreenCaptureService.ACTION_STOP_STREAM
                                         }
                                         runCatching { context.startService(stopIntent) }
-                                            .onSuccess { streamActive = false; streamStartMessage = "Stop request sent. Verify the platform dashboard." }
+                                            .onSuccess { streamStartMessage = "Stop requested. Waiting for stream service confirmation." }
                                             .onFailure { streamStartMessage = "Stop request failed. Check capture service." }
                                     },
                                     modifier = Modifier.fillMaxWidth().height(52.dp)
@@ -687,7 +712,8 @@ fun RockyLiveApp() {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(streamIntent)
                             else context.startService(streamIntent)
                         }.onSuccess {
-                            streamStartMessage = "Stream start requested. Check the platform live dashboard to confirm it is live."
+                            streamStartMessage = "Stream start requested. Waiting for platform connection confirmation."
+                            streamStatus = "CONNECTING"
                             streamActive = true
                             rtmpEndpoint = ""
                             dialog = ""
