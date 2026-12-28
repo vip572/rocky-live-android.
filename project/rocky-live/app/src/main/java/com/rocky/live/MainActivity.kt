@@ -95,6 +95,22 @@ private object OAuthPkce {
             returned.toByteArray(Charsets.UTF_8)
         )
     }
+
+    /**
+     * Accept an OAuth callback only when its exact redirect URI and state match
+     * the values created for the active authorization request.
+     */
+    fun authorizationCode(
+        callback: Uri,
+        expectedRedirectUri: String,
+        expectedState: String
+    ): String? = runCatching {
+        if (callback.toString().substringBefore("?").substringBefore("#") !=
+            expectedRedirectUri.substringBefore("?").substringBefore("#")) return null
+        if (!isValidState(expectedState, callback.getQueryParameter("state"))) return null
+        if (callback.getQueryParameter("error") != null) return null
+        callback.getQueryParameter("code")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 }
 
 private object SecureTokenStore {
