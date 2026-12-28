@@ -53,6 +53,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
     private var projection: MediaProjection? = null
     private var pipeline: RockyStreamScenePipeline? = null
     private var pendingActiveScene: String? = null
+    private var pendingSceneBrowserEnabled = false
     private val alertHandler = Handler(Looper.getMainLooper())
     private val hideSubscriberAlert = Runnable { pipeline?.hideSubscriberAlert() }
     private val streamTimeoutHandler = Handler(Looper.getMainLooper())
@@ -124,8 +125,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
                     ?.filterNot { it.isISOControl() }?.trim()?.take(40)
                     ?.takeIf { it.isNotEmpty() } ?: return START_NOT_STICKY
                 pendingActiveScene = sceneName
-                val browserEnabled = intent.getBooleanExtra(EXTRA_SCENE_BROWSER_ENABLED, false)
-                runCatching { pipeline?.updateActiveScene(sceneName, browserEnabled) }
+                pendingSceneBrowserEnabled = intent.getBooleanExtra(EXTRA_SCENE_BROWSER_ENABLED, false)
+                runCatching { pipeline?.updateActiveScene(sceneName, pendingSceneBrowserEnabled) }
                     .onFailure { Log.e("RockyStream", "Unable to switch active scene", it) }
                 return START_NOT_STICKY
             }
@@ -220,7 +221,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
             if (!ready) throw IllegalStateException("Video/audio encoder preparation failed")
             pipeline = scenePipeline
             pendingActiveScene?.let { sceneName ->
-                runCatching { scenePipeline.updateActiveScene(sceneName, false) }
+                runCatching { scenePipeline.updateActiveScene(sceneName, pendingSceneBrowserEnabled) }
                     .onFailure { Log.e("RockyStream", "Unable to apply queued scene", it) }
             }
             publishCaptureStatus("READY")
@@ -252,6 +253,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         val activePipeline = pipeline
         pipeline = null
         pendingActiveScene = null
+        pendingSceneBrowserEnabled = false
         runCatching { activePipeline?.stop() }
         val activeProjection = projection
         projection = null
