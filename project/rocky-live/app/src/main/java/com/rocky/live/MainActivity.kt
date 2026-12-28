@@ -88,7 +88,17 @@ fun RockyLiveApp() {
     LaunchedEffect(imageUri) {
         val uri = imageUri
         overlayBitmap = if (uri == null) null else withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            runCatching {
+                // Read image bounds first, then downsample large gallery images to reduce OOM risk.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
+                    sample *= 2
+                }
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            }.getOrNull()
         }
     }
 
@@ -105,29 +115,41 @@ fun RockyLiveApp() {
         val data = projectionIntent ?: return@LaunchedEffect
         val view = previewSurface ?: return@LaunchedEffect
         while (!view.holder.surface.isValid) delay(100)
-        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = manager.getMediaProjection(android.app.Activity.RESULT_OK, data)
-        val callback = object : MediaProjection.Callback() {
-            override fun onStop() {
-                activeVirtualDisplay?.release()
-                activeVirtualDisplay = null
-                activeProjection = null
-                screenCaptureOn = false
+        try {
+            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = manager.getMediaProjection(android.app.Activity.RESULT_OK, data)
+                ?: throw IllegalStateException("Screen capture could not be started")
+            val callback = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    activeVirtualDisplay?.release()
+                    activeVirtualDisplay = null
+                    activeProjection = null
+                    screenCaptureOn = false
+                }
             }
+            projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+            val metrics = context.resources.displayMetrics
+            val display = projection.createVirtualDisplay(
+                "RockyLivePreview",
+                metrics.widthPixels,
+                metrics.heightPixels,
+                metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                view.holder.surface,
+                null,
+                Handler(Looper.getMainLooper())
+            ) ?: throw IllegalStateException("Screen preview could not be created")
+            activeProjection = projection
+            activeVirtualDisplay = display
+        } catch (_: SecurityException) {
+            screenCaptureOn = false
+            projectionIntent = null
+            dialog = "capture_error"
+        } catch (_: RuntimeException) {
+            screenCaptureOn = false
+            projectionIntent = null
+            dialog = "capture_error"
         }
-        projection.registerCallback(callback, Handler(Looper.getMainLooper()))
-        val metrics = context.resources.displayMetrics
-        activeProjection = projection
-        activeVirtualDisplay = projection.createVirtualDisplay(
-            "RockyLivePreview",
-            metrics.widthPixels,
-            metrics.heightPixels,
-            metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            view.holder.surface,
-            null,
-            Handler(Looper.getMainLooper())
-        )
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -374,6 +396,12 @@ fun RockyLiveApp() {
             text = { OutlinedTextField(overlayInput, { overlayInput = it }, label = { Text("Overlay text") }) },
             confirmButton = { TextButton(onClick = { overlayText = overlayInput; sceneOverlays[activeScene] = overlayInput; dialog = "" }) { Text("Add to preview") } },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
+        )
+        "capture_error" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Screen capture unavailable") },
+            text = { Text("Android could not start screen capture. Please try again and approve the system permission prompt.") },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
         )
         "audio", "mic_denied" -> AlertDialog(
             onDismissRequest = { dialog = "" },
