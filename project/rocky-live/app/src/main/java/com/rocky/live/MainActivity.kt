@@ -468,9 +468,18 @@ fun RockyLiveApp() {
             val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(currentToken) }
             var pageToken: String? = null
             var hasEstablishedEventBaseline = false
+            var consecutivePollFailures = 0
             while (tab == "Chat" && streamStatus == "LIVE") {
-                val page = withContext(Dispatchers.IO) {
-                    fetchYouTubeLiveChatPage(currentToken, liveChatId, pageToken)
+                val page = try {
+                    withContext(Dispatchers.IO) {
+                        fetchYouTubeLiveChatPage(currentToken, liveChatId, pageToken)
+                    }.also { consecutivePollFailures = 0 }
+                } catch (error: Exception) {
+                    consecutivePollFailures += 1
+                    liveChatStatus = "Chat connection interrupted. Reconnecting ($consecutivePollFailures/5)…"
+                    if (consecutivePollFailures >= 5) throw error
+                    delay((consecutivePollFailures * 2000L).coerceAtMost(10_000L))
+                    continue
                 }
                 page.messages.forEach { line ->
                     liveChatLines.add(line)
