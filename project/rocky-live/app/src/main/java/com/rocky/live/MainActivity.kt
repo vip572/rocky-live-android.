@@ -77,6 +77,15 @@ fun RockyLiveApp() {
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
 
+    LaunchedEffect(screenCaptureOn) {
+        if (!screenCaptureOn) {
+            activeVirtualDisplay?.release()
+            activeVirtualDisplay = null
+            activeProjection?.stop()
+            activeProjection = null
+        }
+    }
+
     LaunchedEffect(projectionIntent, previewSurface) {
         val data = projectionIntent ?: return@LaunchedEffect
         val view = previewSurface ?: return@LaunchedEffect
