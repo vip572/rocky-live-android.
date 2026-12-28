@@ -31,6 +31,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -201,6 +204,77 @@ private object SecureTokenStore {
     }
 }
 
+private data class LiveChatLine(val author: String, val message: String)
+
+private data class LiveChatPage(
+    val messages: List<LiveChatLine>,
+    val nextPageToken: String?,
+    val pollingIntervalMillis: Long
+)
+
+private fun authorizedYouTubeGet(url: String, accessToken: String): JSONObject {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10_000
+        readTimeout = 15_000
+        setRequestProperty("Authorization", "Bearer $accessToken")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val code = connection.responseCode
+        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val apiMessage = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull()
+            throw IllegalStateException(apiMessage?.takeIf { it.isNotBlank() } ?: "YouTube API request failed ($code)")
+        }
+        return JSONObject(body)
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private fun findActiveYouTubeLiveChatId(accessToken: String): String {
+    val response = authorizedYouTubeGet(
+        "https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true&maxResults=5",
+        accessToken
+    )
+    val items = response.optJSONArray("items") ?: throw IllegalStateException("No active YouTube broadcast was found.")
+    for (index in 0 until items.length()) {
+        val id = items.optJSONObject(index)?.optJSONObject("snippet")?.optString("liveChatId")
+        if (!id.isNullOrBlank()) return id
+    }
+    throw IllegalStateException("The active YouTube broadcast has no live chat.")
+}
+
+private fun fetchYouTubeLiveChatPage(
+    accessToken: String,
+    liveChatId: String,
+    pageToken: String?
+): LiveChatPage {
+    val encodedId = java.net.URLEncoder.encode(liveChatId, "UTF-8")
+    val tokenQuery = pageToken?.let { "&pageToken=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+    val response = authorizedYouTubeGet(
+        "https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet,authorDetails&liveChatId=$encodedId&maxResults=200$tokenQuery",
+        accessToken
+    )
+    val items = response.optJSONArray("items")
+    val messages = buildList {
+        if (items != null) for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            val snippet = item.optJSONObject("snippet") ?: continue
+            val author = item.optJSONObject("authorDetails")?.optString("displayName").orEmpty()
+            val message = snippet.optString("displayMessage").orEmpty()
+            if (message.isNotBlank()) add(LiveChatLine(author.ifBlank { "Viewer" }, message.take(500)))
+        }
+    }
+    return LiveChatPage(
+        messages = messages,
+        nextPageToken = response.optString("nextPageToken").takeIf { it.isNotBlank() },
+        pollingIntervalMillis = response.optLong("pollingIntervalMillis", 5000L).coerceIn(2000L, 30_000L)
+    )
+}
+
 private val Bg = Color(0xFF090D14)
 private val Panel = Color(0xFF151C28)
 private val Accent = Color(0xFFFF8A1F)
@@ -250,6 +324,8 @@ fun RockyLiveApp() {
     var streamStartMessage by remember { mutableStateOf("") }
     var streamActive by remember { mutableStateOf(false) }
     var streamStatus by remember { mutableStateOf("OFFLINE") }
+    val liveChatLines = remember { mutableStateListOf<LiveChatLine>() }
+    var liveChatStatus by remember { mutableStateOf("Chat is idle.") }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -287,6 +363,38 @@ fun RockyLiveApp() {
         else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
+    val youtubeAccessToken = remember(context, tab) { SecureTokenStore.read(context, "google") }
+    LaunchedEffect(tab, streamStatus, youtubeAccessToken) {
+        if (tab != "Chat" || streamStatus != "LIVE") {
+            liveChatStatus = if (tab == "Chat") "Start a YouTube live stream to load its chat." else "Chat is idle."
+            return@LaunchedEffect
+        }
+        if (youtubeAccessToken.isNullOrBlank()) {
+            liveChatStatus = "Connect YouTube in Settings to load live chat."
+            return@LaunchedEffect
+        }
+        liveChatLines.clear()
+        liveChatStatus = "Connecting to YouTube live chat…"
+        try {
+            val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(youtubeAccessToken) }
+            var pageToken: String? = null
+            while (tab == "Chat" && streamStatus == "LIVE") {
+                val page = withContext(Dispatchers.IO) {
+                    fetchYouTubeLiveChatPage(youtubeAccessToken, liveChatId, pageToken)
+                }
+                page.messages.forEach { line ->
+                    liveChatLines.add(line)
+                    if (liveChatLines.size > 150) liveChatLines.removeAt(0)
+                }
+                pageToken = page.nextPageToken
+                liveChatStatus = "YouTube chat connected · " + liveChatLines.size + " recent messages"
+                delay(page.pollingIntervalMillis)
+            }
+        } catch (error: Exception) {
+            liveChatStatus = error.message?.take(180) ?: "Unable to load YouTube live chat."
+        }
+    }
+
     LaunchedEffect(
         scenes.toList(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
         subscriberCount, subscriberAlert, showSubscriberAlert, screenCaptureActive
@@ -659,7 +767,15 @@ fun RockyLiveApp() {
                             PanelCard {
                                 Icon(Icons.Default.Chat, null, tint = Accent, modifier = Modifier.size(34.dp))
                                 Text("LIVE CHAT", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("Chat connection is not configured. Messages will appear here after platform authentication and the live chat service are integrated.", color = Muted, fontSize = 12.sp)
+                                Text(liveChatStatus, color = Muted, fontSize = 11.sp)
+                                Text("YouTube chat loads from the connected account while a YouTube stream is LIVE. Kick chat still needs Kick OAuth and its chat connection.", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                        items(liveChatLines.size) { index ->
+                            val line = liveChatLines[index]
+                            PanelCard {
+                                Text(line.author, color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(line.message, color = Color.White, fontSize = 13.sp)
                             }
                         }
                     }
