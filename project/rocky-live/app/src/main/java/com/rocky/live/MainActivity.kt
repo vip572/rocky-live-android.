@@ -9,6 +9,7 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
+import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
@@ -401,6 +402,18 @@ fun RockyLiveApp() {
         }
     }
     val activeBrowserUrl = sceneBrowserUrls[activeScene] ?: browserUrl
+    val sceneMediaUris = remember {
+        val saved = runCatching { JSONObject(studioPrefs.getString("scene_media_uris", "{}") ?: "{}") }.getOrNull()
+        mutableStateMapOf<String, String>().apply {
+            scenes.forEach { scene -> put(scene, saved?.optString(scene)?.takeIf { it.startsWith("content://") } ?: "") }
+        }
+    }
+    val sceneMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            sceneMediaUris[activeScene] = uri.toString()
+        }
+    }
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
     val destinations = listOf("YouTube", "Kick")
     var screenCaptureActive by remember { mutableStateOf(false) }
@@ -508,6 +521,9 @@ fun RockyLiveApp() {
             .putString("scene_screen_enabled", sceneScreenEnabled.filterValues { it }.keys.joinToString("\n"))
             .putString("scene_browser_urls", JSONObject().apply {
                 sceneBrowserUrls.forEach { (scene, url) -> put(scene, url) }
+            }.toString())
+            .putString("scene_media_uris", JSONObject().apply {
+                sceneMediaUris.forEach { (scene, uri) -> put(scene, uri) }
             }.toString())
             .putString("resolution", resolution)
             .putBoolean("privacy_shield", shieldEnabled)
