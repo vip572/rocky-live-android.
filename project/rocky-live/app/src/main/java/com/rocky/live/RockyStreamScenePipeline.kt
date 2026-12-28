@@ -26,6 +26,7 @@ class RockyStreamScenePipeline(
     private var subscriberCountFilter: TextFilterRender? = null
     private var subscriberAlertFilter: TextFilterRender? = null
     private var browserFilter: ImageFilterRender? = null
+    private var browserSourceEnabled = true
     private var activeSceneFilter: TextFilterRender? = null
     private var privacyShieldFilter: ImageFilterRender? = null
     private var privacyShieldBitmap: Bitmap? = null
@@ -70,7 +71,7 @@ class RockyStreamScenePipeline(
      * capture remains the base source, while scene title and overlay visibility
      * change in the encoder compositor when the user switches scenes.
      */
-    fun updateActiveScene(sceneName: String) {
+    fun updateActiveScene(sceneName: String, browserEnabled: Boolean = false) {
         val safeName = sceneName.filterNot { it.isISOControl() }.trim().take(28)
         if (safeName.isEmpty()) return
 
@@ -83,6 +84,8 @@ class RockyStreamScenePipeline(
             else -> safeName.uppercase()
         }
         currentSceneName = safeName
+        browserSourceEnabled = browserEnabled
+        browserFilter?.setScale(if (browserSourceEnabled) 0.55f else 0f, if (browserSourceEnabled) 0.38f else 0f)
         activeSceneFilter?.setText("SCENE  " + title, 20f, Color.WHITE, Color.TRANSPARENT)
 
         if (isStartingSoon || isBreak) {
@@ -137,7 +140,7 @@ class RockyStreamScenePipeline(
 
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
     fun updateBrowserSnapshot(bitmap: Bitmap) {
-        if (!prepared || bitmap.isRecycled) return
+        if (!prepared || !browserSourceEnabled || bitmap.isRecycled) return
         val safeCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
         val filter = browserFilter ?: ImageFilterRender().also {
             it.setScale(0.55f, 0.38f)
@@ -145,6 +148,7 @@ class RockyStreamScenePipeline(
             browserFilter = it
             stream.getGlInterface().addFilter(it)
         }
+        filter.setScale(if (browserSourceEnabled) 0.55f else 0f, if (browserSourceEnabled) 0.38f else 0f)
         filter.setImage(safeCopy)
     }
 
