@@ -39,6 +39,7 @@ jobs:
           mkdir -p source/rocky-live/app/src/main/java/com/rocky/live
           cp project/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt source/rocky-live/app/src/main/java/com/rocky/live/MainActivity.kt
           cp project/rocky-live/app/src/main/java/com/rocky/live/ScreenCaptureService.kt source/rocky-live/app/src/main/java/com/rocky/live/ScreenCaptureService.kt
+          cp project/rocky-live/app/src/main/java/com/rocky/live/RockyStreamScenePipeline.kt source/rocky-live/app/src/main/java/com/rocky/live/RockyStreamScenePipeline.kt
           mkdir -p source/rocky-live/app/src/main/assets
           cp project/rocky-live/app/src/main/assets/rocky_playz_logo.b64 source/rocky-live/app/src/main/assets/rocky_playz_logo.b64
           python3 - <<'PY'
@@ -64,6 +65,29 @@ jobs:
           app.set(ns+"icon", "@mipmap/ic_launcher")
           app.set(ns+"roundIcon", "@mipmap/ic_launcher")
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          PY
+
+      - name: Add RootEncoder streaming dependency
+        working-directory: source/rocky-live
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          settings = Path("settings.gradle.kts")
+          s = settings.read_text()
+          old = "repositories { google(); mavenCentral() }"
+          new = 'repositories { google(); mavenCentral(); maven { url = uri("https://jitpack.io") } }'
+          if old not in s:
+              raise SystemExit("Could not find dependency repositories block")
+          settings.write_text(s.replace(old, new, 1))
+          gradle = Path("app/build.gradle.kts")
+          g = gradle.read_text()
+          marker = "dependencies {"
+          if marker not in g:
+              raise SystemExit("Could not find app dependencies block")
+          dependency = '    implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")'
+          if dependency not in g:
+              g = g.replace(marker, marker + "\n" + dependency, 1)
+          gradle.write_text(g)
           PY
 
       - name: Inspect extracted Android project configuration
