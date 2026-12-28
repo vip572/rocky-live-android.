@@ -32,6 +32,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_STOP_STREAM = "com.rocky.live.action.STOP_STREAM"
         const val ACTION_UPDATE_OVERLAYS = "com.rocky.live.action.UPDATE_OVERLAYS"
         const val ACTION_UPDATE_SCENE = "com.rocky.live.action.UPDATE_SCENE"
+        const val ACTION_UPDATE_BROWSER_SOURCE = "com.rocky.live.action.UPDATE_BROWSER_SOURCE"
+        const val EXTRA_BROWSER_SNAPSHOT_PATH = "browser_snapshot_path"
         const val EXTRA_ACTIVE_SCENE = "active_scene"
         const val ACTION_STREAM_STATUS = "com.rocky.live.action.STREAM_STATUS"
         const val EXTRA_STREAM_STATUS = "stream_status"
@@ -59,6 +61,20 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 val alert = intent.getStringExtra(EXTRA_SUBSCRIBER_ALERT) ?: "NEW SUBSCRIBER!"
                 runCatching { pipeline?.updateSubscriberOverlays(count, alert) }
                     .onFailure { Log.e("RockyStream", "Unable to update subscriber overlays", it) }
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE_BROWSER_SOURCE -> {
+                val path = intent.getStringExtra(EXTRA_BROWSER_SNAPSHOT_PATH) ?: return START_NOT_STICKY
+                runCatching {
+                    val file = java.io.File(path)
+                    if (file.isFile && file.length() in 1..2_000_000) {
+                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        if (bitmap != null) {
+                            pipeline?.updateBrowserSnapshot(bitmap)
+                            bitmap.recycle()
+                        }
+                    }
+                }.onFailure { Log.e("RockyStream", "Unable to update browser source snapshot", it) }
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_SCENE -> {
