@@ -292,6 +292,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RockyLiveApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val studioPrefs = remember(context) {
+        context.getSharedPreferences("rocky_live_studio_settings", Context.MODE_PRIVATE)
+    }
+    var tab by remember { mutableStateOf("Studio") }
+    var resolution by remember { mutableStateOf(studioPrefs.getString("resolution", "720p") ?: "720p") }
+    var shieldEnabled by remember { mutableStateOf(studioPrefs.getBoolean("privacy_shield", false)) }
     // Protect ROCKY LIVE's own UI from screenshots and MediaProjection capture.
     // This does not hide notifications or content belonging to other apps.
     DisposableEffect(context, shieldEnabled) {
@@ -309,12 +315,6 @@ fun RockyLiveApp() {
             else window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
-    val studioPrefs = remember(context) {
-        context.getSharedPreferences("rocky_live_studio_settings", Context.MODE_PRIVATE)
-    }
-    var tab by remember { mutableStateOf("Studio") }
-    var resolution by remember { mutableStateOf(studioPrefs.getString("resolution", "720p") ?: "720p") }
-    var shieldEnabled by remember { mutableStateOf(studioPrefs.getBoolean("privacy_shield", false)) }
     var dialog by remember { mutableStateOf("") }
     var newSceneName by remember { mutableStateOf("") }
     var browserUrl by remember { mutableStateOf(studioPrefs.getString("browser_url", "https://example.com") ?: "https://example.com") }
