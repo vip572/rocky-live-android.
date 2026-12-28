@@ -94,16 +94,20 @@ class ScreenCaptureService : Service(), ConnectChecker {
             }
             ACTION_UPDATE_BROWSER_SOURCE -> {
                 val path = intent.getStringExtra(EXTRA_BROWSER_SNAPSHOT_PATH) ?: return START_NOT_STICKY
+                val file = java.io.File(path)
                 runCatching {
-                    val file = java.io.File(path)
                     if (file.isFile && file.length() in 1..2_000_000) {
                         val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
                         if (bitmap != null) {
-                            pipeline?.updateBrowserSnapshot(bitmap)
-                            bitmap.recycle()
+                            try {
+                                pipeline?.updateBrowserSnapshot(bitmap)
+                            } finally {
+                                bitmap.recycle()
+                            }
                         }
                     }
                 }.onFailure { Log.e("RockyStream", "Unable to update browser source snapshot", it) }
+                    .also { file.delete() }
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_SCENE -> {
