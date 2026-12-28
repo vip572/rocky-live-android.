@@ -212,6 +212,11 @@ fun RockyLiveApp() {
     var shieldEnabled by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     var newSceneName by remember { mutableStateOf("") }
+    var browserUrl by remember { mutableStateOf("https://example.com") }
+    var subscriberCount by remember { mutableStateOf("1250") }
+    var subscriberAlert by remember { mutableStateOf("NEW SUBSCRIBER!") }
+    var showSubscriberAlert by remember { mutableStateOf(true) }
+    var browserAdded by remember { mutableStateOf(false) }
     var activeScene by remember { mutableStateOf("Gameplay") }
     val scenes = remember { mutableStateListOf("Gameplay", "Starting Soon", "BRB") }
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
@@ -357,14 +362,73 @@ fun RockyLiveApp() {
                         }
                         item {
                             PanelCard {
-                                Text("SCENE SOURCES", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text("Active: $activeScene", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text("Source controls will become active after the capture and broadcast engine is integrated. Live preview is intentionally omitted.", color = Muted, fontSize = 11.sp)
-                                OutlinedButton(onClick = { dialog = "sources" }, modifier = Modifier.fillMaxWidth()) {
-                                    Icon(Icons.Default.Add, null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("MANAGE SOURCES")
+                                Text("LIVE SCENE PREVIEW", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Box(
+                                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                                        .background(Color(0xFF05080D), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(30.dp))
+                                        Text(activeScene.uppercase(), color = Color.White, fontWeight = FontWeight.Black)
+                                        if (browserAdded) Text("BROWSER SOURCE", color = Accent, fontSize = 10.sp)
+                                        Text("Scene layout preview • capture output not connected", color = Muted, fontSize = 9.sp)
+                                    }
+                                    if (showSubscriberAlert) {
+                                        Surface(color = Color(0xEE202B39), shape = RoundedCornerShape(10.dp), modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {
+                                            Text(subscriberAlert, color = Accent, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 11.sp)
+                                        }
+                                    }
+                                    Surface(color = Color(0xDD090D14), shape = RoundedCornerShape(8.dp), modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                                        Text("SUBS  $subscriberCount", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp), fontSize = 10.sp)
+                                    }
                                 }
+                                Text("Preview shows scene graphics and overlays. Actual screen/game capture will be connected to the broadcast compositor.", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                        item {
+                            PanelCard {
+                                Text("SCENE SOURCES", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Active scene: $activeScene", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Language, null, tint = Accent)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Browser source", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text(if (browserAdded) browserUrl else "Not added", color = Muted, fontSize = 10.sp)
+                                    }
+                                    if (browserAdded) TextButton(onClick = { browserAdded = false }) { Text("REMOVE") }
+                                }
+                                OutlinedButton(onClick = { dialog = "browser" }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.Language, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (browserAdded) "EDIT BROWSER SOURCE" else "ADD BROWSER SOURCE")
+                                }
+                                Text("Browser source URL must use HTTPS. Live browser compositing into the outgoing stream is still pending.", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                        item {
+                            PanelCard {
+                                Text("SUBSCRIBER COUNT & ALERTS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                OutlinedTextField(
+                                    value = subscriberCount,
+                                    onValueChange = { subscriberCount = it.filter(Char::isDigit).take(9) },
+                                    label = { Text("Subscriber count (preview)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = subscriberAlert,
+                                    onValueChange = { subscriberAlert = it.take(60) },
+                                    label = { Text("Alert message") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Show alert in scene preview", color = Color.White, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                                    Switch(checked = showSubscriberAlert, onCheckedChange = { showSubscriberAlert = it })
+                                }
+                                Text("These are editable preview overlays. Automatic YouTube/Kick subscriber events and real-time alerts need platform event integration.", color = Muted, fontSize = 10.sp)
                             }
                         }
                     }
@@ -410,6 +474,40 @@ fun RockyLiveApp() {
                 }) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
+        )
+    } else if (dialog == "browser") {
+        AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Browser source") },
+            text = {
+                OutlinedTextField(
+                    value = browserUrl,
+                    onValueChange = { browserUrl = it.take(2048) },
+                    label = { Text("HTTPS URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val candidate = browserUrl.trim()
+                    if (runCatching { Uri.parse(candidate).let { it.scheme == "https" && !it.host.isNullOrBlank() } }.getOrDefault(false)) {
+                        browserUrl = candidate
+                        browserAdded = true
+                        dialog = ""
+                    } else {
+                        dialog = "browser_invalid"
+                    }
+                }) { Text("ADD SOURCE") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("CANCEL") } }
+        )
+    } else if (dialog == "browser_invalid") {
+        AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Invalid browser URL") },
+            text = { Text("Enter a valid HTTPS website address.") },
+            confirmButton = { TextButton(onClick = { dialog = "browser" }) { Text("OK") } }
         )
     } else if (dialog == "sources") {
         AlertDialog(
