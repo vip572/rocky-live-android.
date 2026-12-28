@@ -207,363 +207,222 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun RockyLiveApp() {
+    var tab by remember { mutableStateOf("Studio") }
     var resolution by remember { mutableStateOf("720p") }
-    var micOn by remember { mutableStateOf(false) }
-    var screenCaptureOn by remember { mutableStateOf(false) }
-    var shieldActive by remember { mutableStateOf(false) }
-    var projectionIntent by remember { mutableStateOf<Intent?>(null) }
-    var previewSurface by remember { mutableStateOf<SurfaceView?>(null) }
-    var activeProjection by remember { mutableStateOf<MediaProjection?>(null) }
-    var activeVirtualDisplay by remember { mutableStateOf<VirtualDisplay?>(null) }
+    var shieldEnabled by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        screenCaptureOn = result.resultCode == android.app.Activity.RESULT_OK && result.data != null
-        projectionIntent = if (screenCaptureOn) result.data else null
-    }
-    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        micOn = granted
-        if (!granted) dialog = "mic_denied"
-    }
-    val selected = remember { mutableStateListOf("YouTube Full Live") }
-    var overlayInput by remember { mutableStateOf("") }
-    var overlayText by remember { mutableStateOf("") }
-    val scenes = remember { mutableStateListOf("Gameplay", "Starting Soon", "BRB") }
-    val sceneOverlays = remember { mutableStateMapOf("Gameplay" to "", "Starting Soon" to "STREAM STARTING SOON", "BRB" to "BE RIGHT BACK") }
-    var activeScene by remember { mutableStateOf("Gameplay") }
     var newSceneName by remember { mutableStateOf("") }
-    var imageUri by remember { mutableStateOf<Uri?>(null) }
-    var overlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
-
-    LaunchedEffect(imageUri) {
-        val uri = imageUri
-        overlayBitmap = if (uri == null) null else withContext(Dispatchers.IO) {
-            runCatching {
-                // Read image bounds first, then downsample large gallery images to reduce OOM risk.
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                var sample = 1
-                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
-                    sample *= 2
-                }
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            }.getOrNull()
-        }
-    }
-
-    LaunchedEffect(screenCaptureOn) {
-        if (!screenCaptureOn) {
-            activeVirtualDisplay?.release()
-            activeVirtualDisplay = null
-            activeProjection?.stop()
-            activeProjection = null
-        }
-    }
-
-    LaunchedEffect(projectionIntent, previewSurface) {
-        val data = projectionIntent ?: return@LaunchedEffect
-        val view = previewSurface ?: return@LaunchedEffect
-        while (!view.holder.surface.isValid) delay(100)
-        try {
-            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val projection = manager.getMediaProjection(android.app.Activity.RESULT_OK, data)
-                ?: throw IllegalStateException("Screen capture could not be started")
-            val callback = object : MediaProjection.Callback() {
-                override fun onStop() {
-                    activeVirtualDisplay?.release()
-                    activeVirtualDisplay = null
-                    activeProjection = null
-                    screenCaptureOn = false
-                }
-            }
-            projection.registerCallback(callback, Handler(Looper.getMainLooper()))
-            val metrics = context.resources.displayMetrics
-            val display = projection.createVirtualDisplay(
-                "RockyLivePreview",
-                metrics.widthPixels,
-                metrics.heightPixels,
-                metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                view.holder.surface,
-                null,
-                Handler(Looper.getMainLooper())
-            ) ?: throw IllegalStateException("Screen preview could not be created")
-            activeProjection = projection
-            activeVirtualDisplay = display
-        } catch (_: SecurityException) {
-            screenCaptureOn = false
-            projectionIntent = null
-            dialog = "capture_error"
-        } catch (_: RuntimeException) {
-            screenCaptureOn = false
-            projectionIntent = null
-            dialog = "capture_error"
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            activeVirtualDisplay?.release()
-            activeVirtualDisplay = null
-            activeProjection?.stop()
-            activeProjection = null
-        }
-    }
+    var activeScene by remember { mutableStateOf("Gameplay") }
+    val scenes = remember { mutableStateListOf("Gameplay", "Starting Soon", "BRB") }
+    val destinationsSelected = remember { mutableStateListOf("YouTube") }
+    val destinations = listOf("YouTube", "Kick")
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
-        Scaffold(containerColor = Bg) { padding ->
+        Scaffold(
+            containerColor = Bg,
+            bottomBar = {
+                NavigationBar(containerColor = Panel, contentColor = Color.White) {
+                    listOf("Studio", "Scenes", "Chat", "Settings").forEach { item ->
+                        NavigationBarItem(
+                            selected = tab == item,
+                            onClick = { tab = item },
+                            icon = {
+                                Icon(
+                                    when (item) {
+                                        "Studio" -> Icons.Default.Podcasts
+                                        "Scenes" -> Icons.Default.Layers
+                                        "Chat" -> Icons.Default.Chat
+                                        else -> Icons.Default.Settings
+                                    }, contentDescription = item
+                                )
+                            },
+                            label = { Text(item, fontSize = 10.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Accent,
+                                selectedTextColor = Accent,
+                                indicatorColor = Color(0xFF3B2A1B),
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted
+                            )
+                        )
+                    }
+                }
+            }
+        ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(vertical = 18.dp)
+                contentPadding = PaddingValues(top = 20.dp, bottom = 22.dp)
             ) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("ROCKY PLAYZ", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                            Text("ROCKY LIVE", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                            Text("MOBILE STREAMING STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                            Text("ROCKY PLAYZ", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                            Text("ROCKY LIVE", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                            Text("MOBILE STREAMING STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                         }
                         Surface(color = Color(0xFF202B39), shape = RoundedCornerShape(50)) {
-                            Text("● PREVIEW", color = Muted, modifier = Modifier.padding(12.dp), fontSize = 11.sp)
+                            Text("OFFLINE", color = Muted, modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                item {
-                    PanelCard {
-                        Text("STREAM PREVIEW", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(12.dp))
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(if (selected.contains("YouTube Vertical Live")) 9f / 16f else 16f / 9f)
-                                .background(Color(0xFF070A0F), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (screenCaptureOn) {
-                                AndroidView(
-                                    factory = { ctx -> SurfaceView(ctx).also { previewSurface = it } },
-                                    update = { previewSurface = it },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (!shieldActive && overlayBitmap != null) {
-                                    Image(bitmap = overlayBitmap!!.asImageBitmap(), contentDescription = "Stream image overlay", contentScale = ContentScale.Fit, modifier = Modifier.align(Alignment.TopEnd).fillMaxWidth(0.38f).padding(10.dp))
+                when (tab) {
+                    "Studio" -> {
+                        item {
+                            PanelCard {
+                                Text("STREAM DESTINATIONS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                destinations.forEach { name ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(if (name == "YouTube") Icons.Default.PlayCircle else Icons.Default.SportsEsports, null, tint = Accent)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(name, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                        Checkbox(destinationsSelected.contains(name), { checked ->
+                                            if (checked && !destinationsSelected.contains(name)) destinationsSelected.add(name)
+                                            if (!checked) destinationsSelected.remove(name)
+                                        })
+                                    }
                                 }
-                                if (overlayText.isNotBlank() && !shieldActive) {
-                                    Text(overlayText, color = Accent, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+                                Text("Selected: ${destinationsSelected.size}", color = Accent, fontSize = 11.sp)
+                            }
+                        }
+                        item {
+                            PanelCard {
+                                Text("BROADCAST SETTINGS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Output resolution", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Choice("720p", resolution == "720p") { resolution = "720p" }
+                                    Choice("1080p", resolution == "1080p") { resolution = "1080p" }
                                 }
-                                if (shieldActive) {
-                                    Box(Modifier.fillMaxSize().background(Color(0xFF05070B)), contentAlignment = Alignment.Center) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(Icons.Default.Shield, null, tint = Accent, modifier = Modifier.size(48.dp))
-                                            Spacer(Modifier.height(10.dp))
-                                            Text("ROCKY LIVE PRIVACY SHIELD", color = Color.White, fontWeight = FontWeight.Black)
-                                            Text("Stream privacy cover is ON", color = Muted, fontSize = 11.sp)
+                                Text("Live engine and platform account connection are not active yet.", color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                        item {
+                            PanelCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Shield, null, tint = Accent, modifier = Modifier.size(28.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("PRIVACY SHIELD", color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Outgoing-stream protection integration pending", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Switch(checked = shieldEnabled, onCheckedChange = { shieldEnabled = it })
+                                }
+                                Text("Control is a UI setting only until the broadcast pipeline is connected. It does not currently block stream output.", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                        item {
+                            Button(onClick = { dialog = "stream" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                                Icon(Icons.Default.Podcasts, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("START STREAM", fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                    "Scenes" -> {
+                        item {
+                            PanelCard {
+                                Text("SCENE COLLECTION", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Choose the scene to prepare", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                scenes.forEach { scene ->
+                                    Surface(
+                                        onClick = { activeScene = scene },
+                                        color = if (activeScene == scene) Color(0xFF3B2A1B) else Color(0xFF202B39),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Layers, null, tint = if (activeScene == scene) Accent else Muted)
+                                            Spacer(Modifier.width(12.dp))
+                                            Text(scene, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                            if (activeScene == scene) Icon(Icons.Default.CheckCircle, null, tint = Accent)
                                         }
                                     }
                                 }
-                            } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Default.Videocam, null, tint = Accent, modifier = Modifier.size(38.dp))
-                                    Text("SCREEN PREVIEW", color = Color.White, fontWeight = FontWeight.Bold)
-                                    Text("Enable Screen capture to show your display", color = Muted, fontSize = 11.sp)
+                                OutlinedButton(onClick = { newSceneName = ""; dialog = "new_scene" }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.Add, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("CREATE SCENE")
+                                }
+                                OutlinedButton(
+                                    onClick = { if (scenes.size > 1) { scenes.remove(activeScene); activeScene = scenes.first() } },
+                                    enabled = scenes.size > 1,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("DELETE SELECTED SCENE")
+                                }
+                            }
+                        }
+                        item {
+                            PanelCard {
+                                Text("SCENE SOURCES", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Active: $activeScene", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("Source controls will become active after the capture and broadcast engine is integrated. Live preview is intentionally omitted.", color = Muted, fontSize = 11.sp)
+                                OutlinedButton(onClick = { dialog = "sources" }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.Add, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("MANAGE SOURCES")
                                 }
                             }
                         }
                     }
-                }
-                item {
-                    Section("MULTI-PLATFORM DESTINATIONS")
-                    PanelCard {
-                        destinations.forEach { destination ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(destination, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text(if (destination.contains("Vertical")) "Vertical 9:16 format" else if (destination == "Kick") "Kick destination" else "Horizontal 16:9 format", color = Muted, fontSize = 11.sp)
-                                }
-                                Checkbox(selected.contains(destination), { checked ->
-                                    if (checked && !selected.contains(destination)) selected.add(destination)
-                                    if (!checked) selected.remove(destination)
-                                })
-                            }
-                        }
-                        Text("Selected: ${selected.size} destination(s)", color = Accent, fontSize = 11.sp)
-                    }
-                }
-                item {
-                    Section("STREAM SETTINGS")
-                    PanelCard {
-                        Text("Resolution", color = Muted, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Choice("720p", resolution == "720p") { resolution = "720p" }
-                            Choice("1080p", resolution == "1080p") { resolution = "1080p" }
-                        }
-                        Text("Account connection and broadcast engine are not configured yet.", color = Muted, fontSize = 11.sp)
-                    }
-                }
-                item {
-                    Section("SOURCES & AUDIO")
-                    PanelCard {
-                        SourceToggle("Screen capture", if (screenCaptureOn) "Android permission granted" else "Tap to request screen-sharing permission", screenCaptureOn) {
-                            if (!it) screenCaptureOn = false else {
-                                val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
-                            }
-                        }
-                        HorizontalDivider(color = Color(0xFF293548))
-                        SourceToggle("Microphone", if (micOn) "Permission granted; audio capture not connected yet" else "Required audio input", micOn) {
-                            if (!it) micOn = false else {
-                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
-                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
-                        HorizontalDivider(color = Color(0xFF293548))
-                        SourceToggle("Game audio", "Android 10+; capture-permitted apps only", false) { dialog = "audio" }
-                    }
-                }
-                item {
-                    Section("SCENES")
-                    PanelCard {
-                        Text("Switch scene", color = Muted, fontSize = 11.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            scenes.forEach { scene ->
-                                Choice(scene, activeScene == scene) {
-                                    activeScene = scene
-                                    overlayText = sceneOverlays[scene].orEmpty()
-                                }
-                            }
-                        }
-                        Text("Active scene: $activeScene", color = Accent, fontSize = 11.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { newSceneName = ""; dialog = "new_scene" }, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Add, null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Create scene")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    if (scenes.size > 1) {
-                                        scenes.remove(activeScene)
-                                        sceneOverlays.remove(activeScene)
-                                        activeScene = scenes.first()
-                                        overlayText = sceneOverlays[activeScene].orEmpty()
-                                        overlayInput = overlayText
-                                    }
-                                },
-                                enabled = scenes.size > 1,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.DeleteOutline, null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Delete active")
+                    "Chat" -> {
+                        item {
+                            PanelCard {
+                                Icon(Icons.Default.Chat, null, tint = Accent, modifier = Modifier.size(34.dp))
+                                Text("LIVE CHAT", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("Chat connection is not configured. Messages will appear here after platform authentication and the live chat service are integrated.", color = Muted, fontSize = 12.sp)
                             }
                         }
                     }
-                }
-                item {
-                    Section("SCENES & OVERLAYS")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActionTile("＋", "Add source", Modifier.weight(1f)) { dialog = "source" }
-                        ActionTile("T", "Text overlay", Modifier.weight(1f)) { dialog = "text" }
-                        ActionTile("▧", "Image overlay", Modifier.weight(1f)) { imagePicker.launch("image/*") }
+                    else -> {
+                        item {
+                            PanelCard {
+                                Text("APP SETTINGS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("ROCKY LIVE", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("Application ID: com.rocky.live", color = Muted, fontSize = 11.sp)
+                                HorizontalDivider(color = Color(0xFF293548))
+                                Text("Security", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("Encrypted local token storage and OAuth PKCE helpers are present. Provider login, refresh and server-side token exchange still require integration and verification.", color = Muted, fontSize = 11.sp)
+                            }
+                        }
                     }
-                    if (imageUri != null) Text(if (overlayBitmap != null) "Image overlay is visible in preview." else "Loading image overlay...", color = Accent, fontSize = 11.sp)
-                }
-                item {
-                    Section("LIVE CONTROLS")
-                    OutlinedButton(onClick = { shieldActive = !shieldActive }, modifier = Modifier.fillMaxWidth().height(48.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (shieldActive) Accent else Color.White)) {
-                        Icon(Icons.Default.Shield, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (shieldActive) "TURN OFF PRIVACY SHIELD" else "TURN ON PRIVACY SHIELD")
-                    }
-                    Text(if (shieldActive) "Privacy cover is active in the preview." else "Shield covers the preview with a privacy screen.", color = Muted, fontSize = 10.sp)
-                }
-                item {
-                    Button(onClick = { dialog = "stream" }, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                        Icon(Icons.Default.Podcasts, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("STREAM SETUP", fontWeight = FontWeight.Black)
-                    }
-                    Text("Screen preview is local. Live transmission still needs the streaming engine and account authorization.", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
             }
         }
     }
 
-    when (dialog) {
-        "source" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Add source") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Screen capture", "Microphone", "Image").forEach { source ->
-                    OutlinedButton(onClick = {
-                        when (source) {
-                            "Screen capture" -> {
-                                dialog = ""
-                                val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
-                            }
-                            "Microphone" -> {
-                                dialog = ""
-                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
-                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                            "Image" -> { dialog = ""; imagePicker.launch("image/*") }
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text(source) }
-                }
-            } },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
-        )
-        "new_scene" -> AlertDialog(
+    if (dialog == "new_scene") {
+        AlertDialog(
             onDismissRequest = { dialog = "" },
             title = { Text("Create scene") },
-            text = {
-                OutlinedTextField(
-                    value = newSceneName,
-                    onValueChange = { newSceneName = it },
-                    label = { Text("Scene name") },
-                    singleLine = true
-                )
-            },
+            text = { OutlinedTextField(value = newSceneName, onValueChange = { newSceneName = it }, label = { Text("Scene name") }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     val name = newSceneName.trim()
                     if (name.isNotEmpty() && scenes.none { it.equals(name, ignoreCase = true) }) {
                         scenes.add(name)
-                        sceneOverlays[name] = ""
                         activeScene = name
-                        overlayText = ""
-                        overlayInput = ""
                     }
                     dialog = ""
                 }) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
         )
-        "text" -> AlertDialog(
+    } else if (dialog == "sources") {
+        AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text("Text overlay") },
-            text = { OutlinedTextField(overlayInput, { overlayInput = it }, label = { Text("Overlay text") }) },
-            confirmButton = { TextButton(onClick = { overlayText = overlayInput; sceneOverlays[activeScene] = overlayInput; dialog = "" }) { Text("Add to preview") } },
-            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
-        )
-        "capture_error" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Screen capture unavailable") },
-            text = { Text("Android could not start screen capture. Please try again and approve the system permission prompt.") },
+            title = { Text("Scene sources") },
+            text = { Text("Source management is not enabled until the streaming and capture pipeline is implemented.") },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
         )
-        "audio", "mic_denied" -> AlertDialog(
+    } else if (dialog == "stream") {
+        AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text(if (dialog == "audio") "Game audio support" else "Microphone permission needed") },
-            text = { Text(if (dialog == "audio") "Game audio capture requires Android 10+ and a game that allows playback capture. Audio mixing and stream output are not connected in this build." else "Allow microphone access in Android app settings to enable this source.") },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
-        )
-        "stream" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Streaming not connected") },
-            text = { Text("You can choose YouTube horizontal, YouTube vertical and Kick in this preview UI. Actual broadcasting needs a compliant streaming engine and platform setup.") },
+            title = { Text("Broadcast engine pending") },
+            text = { Text("This build does not transmit a live stream yet. Account connection, media encoding, RTMP output, chat and outgoing Privacy Shield must be integrated and tested before live use.") },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
         )
     }
