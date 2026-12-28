@@ -27,6 +27,8 @@ class RockyStreamScenePipeline(
     private var subscriberAlertFilter: TextFilterRender? = null
     private var browserFilter: ImageFilterRender? = null
     private var activeSceneFilter: TextFilterRender? = null
+    private var privacyShieldFilter: ImageFilterRender? = null
+    private var privacyShieldBitmap: Bitmap? = null
     private var lastSubscriberCount = "0"
     private var lastSubscriberAlert = "NEW SUBSCRIBER!"
     private var currentSceneName = "Gameplay"
@@ -113,6 +115,24 @@ class RockyStreamScenePipeline(
         subscriberCountFilter?.setText("SUBS  " + lastSubscriberCount, 24f, Color.WHITE, Color.TRANSPARENT)
         // The alert template is displayed only after an event arrives.
         subscriberAlertFilter?.setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
+    }
+
+    /** Replace the outgoing composition with an opaque privacy frame when enabled. */
+    fun setPrivacyShield(enabled: Boolean) {
+        if (!prepared) return
+        val filter = privacyShieldFilter ?: ImageFilterRender().also {
+            it.setScale(1f, 1f)
+            it.setPosition(0f, 0f)
+            privacyShieldFilter = it
+            stream.getGlInterface().addFilter(it)
+        }
+        val color = if (enabled) Color.BLACK else Color.TRANSPARENT
+        val frame = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+        frame.eraseColor(color)
+        val previous = privacyShieldBitmap
+        privacyShieldBitmap = frame
+        filter.setImage(frame)
+        if (previous != null && !previous.isRecycled) previous.recycle()
     }
 
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
