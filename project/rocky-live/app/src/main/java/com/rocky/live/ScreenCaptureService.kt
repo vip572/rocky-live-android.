@@ -36,6 +36,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val ACTION_SUBSCRIBER_EVENT = "com.rocky.live.action.SUBSCRIBER_EVENT"
         const val EXTRA_SUBSCRIBER_EVENT_TEXT = "subscriber_event_text"
         const val ACTION_UPDATE_SCENE = "com.rocky.live.action.UPDATE_SCENE"
+        const val ACTION_UPDATE_PRIVACY_SHIELD = "com.rocky.live.action.UPDATE_PRIVACY_SHIELD"
+        const val EXTRA_PRIVACY_SHIELD_ENABLED = "privacy_shield_enabled"
         const val ACTION_UPDATE_BROWSER_SOURCE = "com.rocky.live.action.UPDATE_BROWSER_SOURCE"
         const val EXTRA_BROWSER_SNAPSHOT_PATH = "browser_snapshot_path"
         const val EXTRA_ACTIVE_SCENE = "active_scene"
@@ -108,6 +110,12 @@ class ScreenCaptureService : Service(), ConnectChecker {
                     }
                 }.onFailure { Log.e("RockyStream", "Unable to update browser source snapshot", it) }
                     .also { file.delete() }
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE_PRIVACY_SHIELD -> {
+                val enabled = intent.getBooleanExtra(EXTRA_PRIVACY_SHIELD_ENABLED, false)
+                runCatching { pipeline?.setPrivacyShield(enabled) }
+                    .onFailure { Log.e("RockyStream", "Unable to update outgoing privacy shield", it) }
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_SCENE -> {
