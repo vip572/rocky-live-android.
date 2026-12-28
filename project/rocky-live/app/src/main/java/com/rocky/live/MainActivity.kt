@@ -417,7 +417,8 @@ fun RockyLiveApp() {
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
     val destinations = listOf("YouTube", "Kick")
     var screenCaptureActive by remember { mutableStateOf(false) }
-    var rtmpEndpoint by remember { mutableStateOf("") }
+    var rtmpServerUrl by remember { mutableStateOf("rtmp://a.rtmp.youtube.com/live2") }
+    var rtmpStreamKey by remember { mutableStateOf("") }
     var streamStartMessage by remember { mutableStateOf("") }
     var streamActive by remember { mutableStateOf(false) }
     var streamStatus by remember { mutableStateOf("OFFLINE") }
@@ -1140,9 +1141,18 @@ fun RockyLiveApp() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Paste the complete RTMP/RTMPS server URL and stream key from your streaming platform. It is kept only in this screen and is not saved.", color = Muted, fontSize = 12.sp)
                     OutlinedTextField(
-                        value = rtmpEndpoint,
-                        onValueChange = { rtmpEndpoint = it.take(2048) },
-                        label = { Text("RTMP server + stream key") },
+                        value = rtmpServerUrl,
+                        onValueChange = { rtmpServerUrl = it.take(1024) },
+                        label = { Text("Stream URL") },
+                        placeholder = { Text("rtmp://a.rtmp.youtube.com/live2") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = rtmpStreamKey,
+                        onValueChange = { rtmpStreamKey = it.take(512) },
+                        label = { Text("Stream Key") },
+                        placeholder = { Text("Paste YouTube stream key") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -1153,10 +1163,13 @@ fun RockyLiveApp() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val endpoint = rtmpEndpoint.trim()
-                    val valid = endpoint.startsWith("rtmp://", true) || endpoint.startsWith("rtmps://", true)
-                    if (!valid || endpoint.length < 16) {
-                        streamStartMessage = "Enter a valid RTMP/RTMPS URL with your stream key."
+                    val serverUrl = rtmpServerUrl.trim().trimEnd('/')
+                    val streamKey = rtmpStreamKey.trim()
+                    val validUrl = (serverUrl.startsWith("rtmp://", true) || serverUrl.startsWith("rtmps://", true)) &&
+                        Uri.parse(serverUrl).host?.isNotBlank() == true
+                    val endpoint = "$serverUrl/$streamKey"
+                    if (!validUrl || streamKey.isBlank()) {
+                        streamStartMessage = "Enter the Stream URL and Stream Key in their separate fields."
                     } else if (!screenCaptureActive) {
                         streamStartMessage = "Start Screen Capture first. Then open this again."
                     } else {
@@ -1171,7 +1184,7 @@ fun RockyLiveApp() {
                             streamStartMessage = "Stream start requested. Waiting for platform connection confirmation."
                             streamStatus = "CONNECTING"
                             streamActive = true
-                            rtmpEndpoint = ""
+                            rtmpStreamKey = ""
                             dialog = ""
                         }.onFailure {
                             streamStartMessage = "Could not send the stream request. Stop capture and try again."
