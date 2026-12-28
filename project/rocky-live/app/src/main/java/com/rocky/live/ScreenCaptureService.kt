@@ -37,6 +37,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val EXTRA_BROWSER_SNAPSHOT_PATH = "browser_snapshot_path"
         const val EXTRA_ACTIVE_SCENE = "active_scene"
         const val EXTRA_SCENE_BROWSER_ENABLED = "scene_browser_enabled"
+        const val EXTRA_SCENE_SCREEN_ENABLED = "scene_screen_enabled"
         const val ACTION_STREAM_STATUS = "com.rocky.live.action.STREAM_STATUS"
         const val EXTRA_STREAM_STATUS = "stream_status"
         const val ACTION_CAPTURE_STATUS = "com.rocky.live.action.CAPTURE_STATUS"
@@ -49,6 +50,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
     private var pipeline: RockyStreamScenePipeline? = null
     private var pendingActiveScene: String? = null
     private var pendingSceneBrowserEnabled = false
+    private var pendingSceneScreenEnabled = true
     private val streamTimeoutHandler = Handler(Looper.getMainLooper())
     private var streamConnectionPending = false
     private val streamConnectTimeout = Runnable {
@@ -100,7 +102,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
                     ?.takeIf { it.isNotEmpty() } ?: return START_NOT_STICKY
                 pendingActiveScene = sceneName
                 pendingSceneBrowserEnabled = intent.getBooleanExtra(EXTRA_SCENE_BROWSER_ENABLED, false)
-                runCatching { pipeline?.updateActiveScene(sceneName, pendingSceneBrowserEnabled) }
+                pendingSceneScreenEnabled = intent.getBooleanExtra(EXTRA_SCENE_SCREEN_ENABLED, true)
+                runCatching { pipeline?.updateActiveScene(sceneName, pendingSceneBrowserEnabled, pendingSceneScreenEnabled) }
                     .onFailure { Log.e("RockyStream", "Unable to switch active scene", it) }
                 return START_NOT_STICKY
             }
@@ -191,7 +194,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
             if (!ready) throw IllegalStateException("Video/audio encoder preparation failed")
             pipeline = scenePipeline
             pendingActiveScene?.let { sceneName ->
-                runCatching { scenePipeline.updateActiveScene(sceneName, pendingSceneBrowserEnabled) }
+                runCatching { scenePipeline.updateActiveScene(sceneName, pendingSceneBrowserEnabled, pendingSceneScreenEnabled) }
                     .onFailure { Log.e("RockyStream", "Unable to apply queued scene", it) }
             }
             publishCaptureStatus("READY")
@@ -223,6 +226,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         pipeline = null
         pendingActiveScene = null
         pendingSceneBrowserEnabled = false
+        pendingSceneScreenEnabled = true
         runCatching { activePipeline?.stop() }
         val activeProjection = projection
         projection = null
