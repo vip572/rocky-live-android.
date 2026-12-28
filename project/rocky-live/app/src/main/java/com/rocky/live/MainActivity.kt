@@ -1,0 +1,217 @@
+package com.rocky.live
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Bg = Color(0xFF090D14)
+private val Panel = Color(0xFF151C28)
+private val Accent = Color(0xFFFF8A1F)
+private val Muted = Color(0xFF9AA7B8)
+private val destinations = listOf("YouTube Full Live", "YouTube Vertical Live", "Kick")
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { RockyLiveApp() }
+    }
+}
+
+@Composable
+fun RockyLiveApp() {
+    var resolution by remember { mutableStateOf("720p") }
+    var micOn by remember { mutableStateOf(true) }
+    var facecamOn by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf("YouTube Full Live") }
+    var dialog by remember { mutableStateOf("") }
+    var overlayInput by remember { mutableStateOf("") }
+    var overlayText by remember { mutableStateOf("") }
+    var imageUri by remember { mutableStateOf<Uri?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
+        Scaffold(containerColor = Bg) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(vertical = 18.dp)
+            ) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("ROCKY PLAYZ", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                            Text("ROCKY LIVE", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                            Text("MOBILE STREAMING STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                        }
+                        Surface(color = Color(0xFF202B39), shape = RoundedCornerShape(50)) {
+                            Text("● PREVIEW", color = Muted, modifier = Modifier.padding(12.dp), fontSize = 11.sp)
+                        }
+                    }
+                }
+                item {
+                    PanelCard {
+                        Text("STREAM PREVIEW", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(12.dp))
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(if (selected.contains("YouTube Vertical Live")) 9f / 16f else 16f / 9f)
+                                .background(Color(0xFF070A0F), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Default.Videocam, null, tint = Accent, modifier = Modifier.size(38.dp))
+                                Text("PREVIEW ONLY", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(if (selected.contains("YouTube Vertical Live")) "Vertical 9:16 layout" else "Horizontal 16:9 layout", color = Muted, fontSize = 11.sp)
+                                if (overlayText.isNotBlank()) Text(overlayText, color = Accent, modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                    }
+                }
+                item {
+                    Section("MULTI-PLATFORM DESTINATIONS")
+                    PanelCard {
+                        destinations.forEach { destination ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(destination, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text(if (destination.contains("Vertical")) "Vertical 9:16 format" else if (destination == "Kick") "Kick destination" else "Horizontal 16:9 format", color = Muted, fontSize = 11.sp)
+                                }
+                                Checkbox(selected.contains(destination), { checked ->
+                                    if (checked && !selected.contains(destination)) selected.add(destination)
+                                    if (!checked) selected.remove(destination)
+                                })
+                            }
+                        }
+                        Text("Selected: ${selected.size} destination(s)", color = Accent, fontSize = 11.sp)
+                    }
+                }
+                item {
+                    Section("STREAM SETTINGS")
+                    PanelCard {
+                        Text("Resolution", color = Muted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Choice("720p", resolution == "720p") { resolution = "720p" }
+                            Choice("1080p", resolution == "1080p") { resolution = "1080p" }
+                        }
+                        Text("Platform connection is not configured in this prototype.", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                item {
+                    Section("SOURCES & AUDIO")
+                    PanelCard {
+                        SourceToggle("Screen capture", "Android screen-sharing permission flow", false) { dialog = "screen" }
+                        HorizontalDivider(color = Color(0xFF293548))
+                        SourceToggle("Microphone", "Voice input setting", micOn) { micOn = it }
+                        HorizontalDivider(color = Color(0xFF293548))
+                        SourceToggle("Facecam", "Camera overlay setting", facecamOn) { facecamOn = it }
+                        HorizontalDivider(color = Color(0xFF293548))
+                        SourceToggle("Game audio", "Supported apps only", false) { dialog = "audio" }
+                    }
+                }
+                item {
+                    Section("SCENES & OVERLAYS")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionTile("＋", "Add source", Modifier.weight(1f)) { dialog = "source" }
+                        ActionTile("T", "Text overlay", Modifier.weight(1f)) { dialog = "text" }
+                        ActionTile("▧", "Image overlay", Modifier.weight(1f)) { imagePicker.launch("image/*") }
+                    }
+                    if (imageUri != null) Text("Image selected: ready for overlay-engine integration", color = Accent, fontSize = 11.sp)
+                }
+                item {
+                    Button(onClick = { dialog = "stream" }, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                        Icon(Icons.Default.Podcasts, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("STREAM SETUP", fontWeight = FontWeight.Black)
+                    }
+                    Text("Prototype UI only — live transmission is not connected.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+                }
+            }
+        }
+    }
+
+    when (dialog) {
+        "source" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Add source") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Screen capture", "Camera / Facecam", "Microphone", "Image").forEach { source ->
+                    OutlinedButton(onClick = {
+                        dialog = when (source) {
+                            "Screen capture" -> "screen"
+                            "Camera / Facecam" -> "camera"
+                            "Image" -> { imagePicker.launch("image/*"); "" }
+                            else -> ""
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(source) }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
+        )
+        "text" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Text overlay") },
+            text = { OutlinedTextField(overlayInput, { overlayInput = it }, label = { Text("Overlay text") }) },
+            confirmButton = { TextButton(onClick = { overlayText = overlayInput; dialog = "" }) { Text("Add to preview") } },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
+        )
+        "screen", "camera", "audio" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Source integration pending") },
+            text = { Text("The control is now interactive, but Android capture/camera/audio service integration is not connected yet.") },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
+        )
+        "stream" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Streaming not connected") },
+            text = { Text("You can choose YouTube horizontal, YouTube vertical and Kick in this preview UI. Actual broadcasting needs a compliant streaming engine and platform setup.") },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
+        )
+    }
+}
+
+@Composable private fun Section(text: String) {
+    Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+}
+
+@Composable private fun PanelCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+@Composable private fun Choice(label: String, active: Boolean, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, colors = ButtonDefaults.outlinedButtonColors(containerColor = if (active) Color(0xFF3B2A1B) else Color.Transparent, contentColor = if (active) Accent else Color.White)) { Text(label) }
+}
+
+@Composable private fun SourceToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 10.sp)
+        }
+        Switch(checked, onChange)
+    }
+}
+
+@Composable private fun ActionTile(symbol: String, title: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier, color = Panel, shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(symbol, color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 10.sp)
+        }
+    }
+}
