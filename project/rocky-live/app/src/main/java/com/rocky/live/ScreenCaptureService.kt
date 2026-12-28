@@ -49,6 +49,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
 
     private var projection: MediaProjection? = null
     private var pipeline: RockyStreamScenePipeline? = null
+    private var pendingActiveScene: String? = null
     private val alertHandler = Handler(Looper.getMainLooper())
     private val hideSubscriberAlert = Runnable { pipeline?.hideSubscriberAlert() }
     private val streamTimeoutHandler = Handler(Looper.getMainLooper())
@@ -106,7 +107,10 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_SCENE -> {
-                val sceneName = intent.getStringExtra(EXTRA_ACTIVE_SCENE) ?: return START_NOT_STICKY
+                val sceneName = intent.getStringExtra(EXTRA_ACTIVE_SCENE)
+                    ?.filterNot { it.isISOControl() }?.trim()?.take(40)
+                    ?.takeIf { it.isNotEmpty() } ?: return START_NOT_STICKY
+                pendingActiveScene = sceneName
                 runCatching { pipeline?.updateActiveScene(sceneName) }
                     .onFailure { Log.e("RockyStream", "Unable to switch active scene", it) }
                 return START_NOT_STICKY
@@ -201,6 +205,10 @@ class ScreenCaptureService : Service(), ConnectChecker {
             )
             if (!ready) throw IllegalStateException("Video/audio encoder preparation failed")
             pipeline = scenePipeline
+            pendingActiveScene?.let { sceneName ->
+                runCatching { scenePipeline.updateActiveScene(sceneName) }
+                    .onFailure { Log.e("RockyStream", "Unable to apply queued scene", it) }
+            }
             publishCaptureStatus("READY")
             START_NOT_STICKY
         } catch (error: Exception) {
@@ -227,6 +235,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         alertHandler.removeCallbacks(hideSubscriberAlert)
         val activePipeline = pipeline
         pipeline = null
+        pendingActiveScene = null
         runCatching { activePipeline?.stop() }
         val activeProjection = projection
         projection = null
