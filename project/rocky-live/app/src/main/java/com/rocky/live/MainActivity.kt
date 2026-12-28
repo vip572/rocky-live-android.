@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -227,6 +228,8 @@ fun RockyLiveApp() {
     val destinations = listOf("YouTube", "Kick")
     val context = androidx.compose.ui.platform.LocalContext.current
     var screenCaptureActive by remember { mutableStateOf(false) }
+    var rtmpEndpoint by remember { mutableStateOf("") }
+    var streamStartMessage by remember { mutableStateOf("") }
     val projectionManager = remember(context) {
         context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
@@ -341,7 +344,7 @@ fun RockyLiveApp() {
                             }
                         }
                         item {
-                            Button(onClick = { dialog = "stream" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                            Button(onClick = { dialog = "stream_setup" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                                 Icon(Icons.Default.Podcasts, null)
                                 Spacer(Modifier.width(8.dp))
                                 Text("START STREAM", fontWeight = FontWeight.Black)
@@ -598,12 +601,51 @@ fun RockyLiveApp() {
             text = { Text("Source management is not enabled until the streaming and capture pipeline is implemented.") },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
         )
-    } else if (dialog == "stream") {
+    } else if (dialog == "stream_setup") {
         AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text("Broadcast engine pending") },
-            text = { Text("This build does not transmit a live stream yet. Account connection, media encoding, RTMP output, chat and outgoing Privacy Shield must be integrated and tested before live use.") },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
+            title = { Text("RTMP stream connection") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Paste the complete RTMP/RTMPS server URL and stream key from your streaming platform. It is kept only in this screen and is not saved.", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = rtmpEndpoint,
+                        onValueChange = { rtmpEndpoint = it.take(2048) },
+                        label = { Text("RTMP server + stream key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (streamStartMessage.isNotBlank()) Text(streamStartMessage, color = Accent, fontSize = 11.sp)
+                    if (!screenCaptureActive) Text("First start Screen Capture, then return here to start the stream.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val endpoint = rtmpEndpoint.trim()
+                    val valid = endpoint.startsWith("rtmp://", true) || endpoint.startsWith("rtmps://", true)
+                    if (!valid || endpoint.length < 16) {
+                        streamStartMessage = "Enter a valid RTMP/RTMPS URL with your stream key."
+                    } else if (!screenCaptureActive) {
+                        streamStartMessage = "Start Screen Capture first. Then open this again."
+                    } else {
+                        val streamIntent = Intent(context, ScreenCaptureService::class.java).apply {
+                            action = ScreenCaptureService.ACTION_START_STREAM
+                            putExtra(ScreenCaptureService.EXTRA_RTMP_ENDPOINT, endpoint)
+                        }
+                        runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(streamIntent)
+                            else context.startService(streamIntent)
+                        }.onSuccess {
+                            streamStartMessage = "Stream start requested. Check the platform live dashboard to confirm it is live."
+                            dialog = ""
+                        }.onFailure {
+                            streamStartMessage = "Could not send the stream request. Stop capture and try again."
+                        }
+                    }
+                }) { Text("START STREAM") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = ""; streamStartMessage = "" }) { Text("CANCEL") } }
         )
     }
 }
