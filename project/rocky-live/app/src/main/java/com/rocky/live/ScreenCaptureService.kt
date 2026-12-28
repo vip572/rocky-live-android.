@@ -29,6 +29,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val EXTRA_RTMP_ENDPOINT = "rtmp_endpoint"
         const val ACTION_STOP = "com.rocky.live.action.STOP_SCREEN_CAPTURE"
         const val ACTION_START_STREAM = "com.rocky.live.action.START_STREAM"
+        const val ACTION_STOP_STREAM = "com.rocky.live.action.STOP_STREAM"
         private const val CHANNEL_ID = "rocky_screen_capture"
         private const val NOTIFICATION_ID = 4102
     }
@@ -43,6 +44,11 @@ class ScreenCaptureService : Service(), ConnectChecker {
             ACTION_STOP -> {
                 stopPipeline()
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_STREAM -> {
+                runCatching { pipeline?.stopStreaming() }
+                    .onFailure { Log.e("RockyStream", "Unable to stop RTMP stream", it) }
                 return START_NOT_STICKY
             }
             ACTION_START_STREAM -> {
