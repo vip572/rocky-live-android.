@@ -71,9 +71,10 @@ fun RockyLiveApp() {
     val selected = remember { mutableStateListOf("YouTube Full Live") }
     var overlayInput by remember { mutableStateOf("") }
     var overlayText by remember { mutableStateOf("") }
-    val scenes = remember { listOf("Gameplay", "Starting Soon", "BRB") }
+    val scenes = remember { mutableStateListOf("Gameplay", "Starting Soon", "BRB") }
     val sceneOverlays = remember { mutableStateMapOf("Gameplay" to "", "Starting Soon" to "STREAM STARTING SOON", "BRB" to "BE RIGHT BACK") }
     var activeScene by remember { mutableStateOf("Gameplay") }
+    var newSceneName by remember { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
 
@@ -242,6 +243,30 @@ fun RockyLiveApp() {
                             }
                         }
                         Text("Active scene: $activeScene", color = Accent, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { newSceneName = ""; dialog = "new_scene" }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.Add, null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Create scene")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (scenes.size > 1) {
+                                        scenes.remove(activeScene)
+                                        sceneOverlays.remove(activeScene)
+                                        activeScene = scenes.first()
+                                        overlayText = sceneOverlays[activeScene].orEmpty()
+                                        overlayInput = overlayText
+                                    }
+                                },
+                                enabled = scenes.size > 1,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete active")
+                            }
+                        }
                     }
                 }
                 item {
@@ -291,6 +316,32 @@ fun RockyLiveApp() {
                 }
             } },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
+        )
+        "new_scene" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text("Create scene") },
+            text = {
+                OutlinedTextField(
+                    value = newSceneName,
+                    onValueChange = { newSceneName = it },
+                    label = { Text("Scene name") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newSceneName.trim()
+                    if (name.isNotEmpty() && scenes.none { it.equals(name, ignoreCase = true) }) {
+                        scenes.add(name)
+                        sceneOverlays[name] = ""
+                        activeScene = name
+                        overlayText = ""
+                        overlayInput = ""
+                    }
+                    dialog = ""
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
         )
         "text" -> AlertDialog(
             onDismissRequest = { dialog = "" },
