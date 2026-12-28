@@ -27,12 +27,17 @@ class RockyStreamScenePipeline(
     private var subscriberAlertFilter: TextFilterRender? = null
     private var browserFilter: ImageFilterRender? = null
     private var activeSceneFilter: TextFilterRender? = null
+    private var lastSubscriberCount = "0"
+    private var lastSubscriberAlert = "NEW SUBSCRIBER!"
+    private var currentSceneName = "Gameplay"
     private var prepared = false
 
     fun prepareScreen(projection: MediaProjection, subscriberCount: String, subscriberAlert: String): Boolean {
         if (prepared) return true
         if (!stream.prepareVideo(1280, 720, 1_500_000, fps = 30, iFrameInterval = 2)) return false
         if (!stream.prepareAudio(44_100, false, 64_000, echoCanceler = false, noiseSuppressor = true)) return false
+        lastSubscriberCount = subscriberCount.filter(Char::isDigit).take(9)
+        lastSubscriberAlert = subscriberAlert.filterNot { it.isISOControl() }.take(60)
         stream.changeVideoSource(ScreenSource(appContext, projection))
 
         subscriberAlertFilter = TextFilterRender().apply {
@@ -57,17 +62,42 @@ class RockyStreamScenePipeline(
         return true
     }
 
-    /** Update the active scene label in the encoded GL composition. */
+    /**
+     * Apply a scene profile to the outgoing GL composition. The screen/game
+     * capture remains the base source, while scene title and overlay visibility
+     * change in the encoder compositor when the user switches scenes.
+     */
     fun updateActiveScene(sceneName: String) {
         val safeName = sceneName.filterNot { it.isISOControl() }.trim().take(28)
-        if (safeName.isNotEmpty()) {
-            activeSceneFilter?.setText("SCENE  " + safeName.uppercase(), 20f, Color.WHITE, Color.TRANSPARENT)
+        if (safeName.isEmpty()) return
+
+        val normalized = safeName.lowercase()
+        val isStartingSoon = normalized.contains("starting")
+        val isBreak = normalized == "brb" || normalized.contains("break")
+        val title = when {
+            isStartingSoon -> "STARTING SOON"
+            isBreak -> "BE RIGHT BACK"
+            else -> safeName.uppercase()
+        }
+        currentSceneName = safeName
+        activeSceneFilter?.setText("SCENE  " + title, 20f, Color.WHITE, Color.TRANSPARENT)
+
+        if (isStartingSoon || isBreak) {
+            subscriberCountFilter?.setText(" ", 24f, Color.WHITE, Color.TRANSPARENT)
+            subscriberAlertFilter?.setText(" ", 28f, Color.WHITE, Color.TRANSPARENT)
+        } else {
+            subscriberCountFilter?.setText("SUBS  " + lastSubscriberCount, 24f, Color.WHITE, Color.TRANSPARENT)
+            subscriberAlertFilter?.setText(lastSubscriberAlert.ifBlank { " " }, 28f, Color.WHITE, Color.TRANSPARENT)
         }
     }
 
     fun updateSubscriberOverlays(count: String, alert: String) {
-        subscriberCountFilter?.setText("SUBS  " + count.filter(Char::isDigit).take(9), 24f, Color.WHITE, Color.TRANSPARENT)
-        subscriberAlertFilter?.setText(alert.filterNot { it.isISOControl() }.take(60), 28f, Color.WHITE, Color.TRANSPARENT)
+        lastSubscriberCount = count.filter(Char::isDigit).take(9)
+        lastSubscriberAlert = alert.filterNot { it.isISOControl() }.take(60)
+        val normalized = currentSceneName.lowercase()
+        if (normalized.contains("starting") || normalized == "brb" || normalized.contains("break")) return
+        subscriberCountFilter?.setText("SUBS  " + lastSubscriberCount, 24f, Color.WHITE, Color.TRANSPARENT)
+        subscriberAlertFilter?.setText(lastSubscriberAlert.ifBlank { " " }, 28f, Color.WHITE, Color.TRANSPARENT)
     }
 
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
