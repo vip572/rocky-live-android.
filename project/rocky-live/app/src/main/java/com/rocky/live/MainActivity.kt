@@ -71,6 +71,9 @@ fun RockyLiveApp() {
     val selected = remember { mutableStateListOf("YouTube Full Live") }
     var overlayInput by remember { mutableStateOf("") }
     var overlayText by remember { mutableStateOf("") }
+    val scenes = remember { listOf("Gameplay", "Starting Soon", "BRB") }
+    val sceneOverlays = remember { mutableStateMapOf("Gameplay" to "", "Starting Soon" to "STREAM STARTING SOON", "BRB" to "BE RIGHT BACK") }
+    var activeScene by remember { mutableStateOf("Gameplay") }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
 
@@ -218,6 +221,21 @@ fun RockyLiveApp() {
                     }
                 }
                 item {
+                    Section("SCENES")
+                    PanelCard {
+                        Text("Switch scene", color = Muted, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            scenes.forEach { scene ->
+                                Choice(scene, activeScene == scene) {
+                                    activeScene = scene
+                                    overlayText = sceneOverlays[scene].orEmpty()
+                                }
+                            }
+                        }
+                        Text("Active scene: $activeScene", color = Accent, fontSize = 11.sp)
+                    }
+                }
+                item {
                     Section("SCENES & OVERLAYS")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionTile("＋", "Add source", Modifier.weight(1f)) { dialog = "source" }
@@ -269,7 +287,7 @@ fun RockyLiveApp() {
             onDismissRequest = { dialog = "" },
             title = { Text("Text overlay") },
             text = { OutlinedTextField(overlayInput, { overlayInput = it }, label = { Text("Overlay text") }) },
-            confirmButton = { TextButton(onClick = { overlayText = overlayInput; dialog = "" }) { Text("Add to preview") } },
+            confirmButton = { TextButton(onClick = { overlayText = overlayInput; sceneOverlays[activeScene] = overlayInput; dialog = "" }) { Text("Add to preview") } },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
         )
         "audio", "mic_denied" -> AlertDialog(
