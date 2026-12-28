@@ -1,6 +1,15 @@
 package com.rocky.live
 
 import android.net.Uri
+import android.content.Intent
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.projection.MediaProjection
+import android.os.Handler
+import android.os.Looper
+import android.view.SurfaceView
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import android.os.Bundle
 import android.content.Context
 import android.media.projection.MediaProjectionManager
@@ -44,10 +53,15 @@ fun RockyLiveApp() {
     var resolution by remember { mutableStateOf("720p") }
     var micOn by remember { mutableStateOf(false) }
     var screenCaptureOn by remember { mutableStateOf(false) }
+    var projectionIntent by remember { mutableStateOf<Intent?>(null) }
+    var previewSurface by remember { mutableStateOf<SurfaceView?>(null) }
+    var activeProjection by remember { mutableStateOf<MediaProjection?>(null) }
+    var activeVirtualDisplay by remember { mutableStateOf<VirtualDisplay?>(null) }
     var dialog by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         screenCaptureOn = result.resultCode == android.app.Activity.RESULT_OK && result.data != null
+        projectionIntent = if (screenCaptureOn) result.data else null
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micOn = granted
@@ -58,6 +72,43 @@ fun RockyLiveApp() {
     var overlayText by remember { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri = it }
+
+    LaunchedEffect(projectionIntent, previewSurface) {
+        val data = projectionIntent ?: return@LaunchedEffect
+        val view = previewSurface ?: return@LaunchedEffect
+        while (!view.holder.surface.isValid) delay(100)
+        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = manager.getMediaProjection(android.app.Activity.RESULT_OK, data)
+        val callback = object : MediaProjection.Callback() {
+            override fun onStop() {
+                activeVirtualDisplay?.release()
+                activeVirtualDisplay = null
+                activeProjection = null
+                screenCaptureOn = false
+            }
+        }
+        projection.registerCallback(callback, Handler(Looper.getMainLooper()))
+        val metrics = context.resources.displayMetrics
+        activeProjection = projection
+        activeVirtualDisplay = projection.createVirtualDisplay(
+            "RockyLivePreview",
+            metrics.widthPixels,
+            metrics.heightPixels,
+            metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            view.holder.surface,
+            null,
+            Handler(Looper.getMainLooper())
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            activeVirtualDisplay?.release()
+            activeVirtualDisplay = null
+            activeProjection?.stop()
+            activeProjection = null
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel)) {
         Scaffold(containerColor = Bg) { padding ->
@@ -87,11 +138,21 @@ fun RockyLiveApp() {
                                 .background(Color(0xFF070A0F), RoundedCornerShape(12.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Default.Videocam, null, tint = Accent, modifier = Modifier.size(38.dp))
-                                Text("PREVIEW ONLY", color = Color.White, fontWeight = FontWeight.Bold)
-                                Text(if (selected.contains("YouTube Vertical Live")) "Vertical 9:16 layout" else "Horizontal 16:9 layout", color = Muted, fontSize = 11.sp)
-                                if (overlayText.isNotBlank()) Text(overlayText, color = Accent, modifier = Modifier.padding(8.dp))
+                            if (screenCaptureOn) {
+                                AndroidView(
+                                    factory = { ctx -> SurfaceView(ctx).also { previewSurface = it } },
+                                    update = { previewSurface = it },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (overlayText.isNotBlank()) {
+                                    Text(overlayText, color = Accent, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+                                }
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Default.Videocam, null, tint = Accent, modifier = Modifier.size(38.dp))
+                                    Text("SCREEN PREVIEW", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("Enable Screen capture to show your display", color = Muted, fontSize = 11.sp)
+                                }
                             }
                         }
                     }
@@ -122,7 +183,7 @@ fun RockyLiveApp() {
                             Choice("720p", resolution == "720p") { resolution = "720p" }
                             Choice("1080p", resolution == "1080p") { resolution = "1080p" }
                         }
-                        Text("Platform connection is not configured in this prototype.", color = Muted, fontSize = 11.sp)
+                        Text("Account connection and broadcast engine are not configured yet.", color = Muted, fontSize = 11.sp)
                     }
                 }
                 item {
@@ -160,7 +221,7 @@ fun RockyLiveApp() {
                         Spacer(Modifier.width(8.dp))
                         Text("STREAM SETUP", fontWeight = FontWeight.Black)
                     }
-                    Text("Prototype UI only — live transmission is not connected.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+                    Text("Screen preview is local. Live transmission still needs the streaming engine and account authorization.", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 }
             }
         }
