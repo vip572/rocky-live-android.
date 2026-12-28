@@ -86,7 +86,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-
           path = Path("app/build.gradle.kts")
           text = path.read_text()
           marker = "    buildFeatures { compose = true }"
@@ -108,7 +107,6 @@ jobs:
           PY
           python3 - <<'PY'
           from pathlib import Path
-
           path = Path("app/src/main/java/com/rocky/live/MainActivity.kt")
           text = path.read_text()
           old = "Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)"
@@ -135,14 +133,16 @@ jobs:
         working-directory: source/rocky-live
         run: gradle --no-daemon assembleDebug
 
-      - name: Print OAuth Android registration values
+      - name: Print OAuth Android registration values from built APK
         working-directory: source/rocky-live
         run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           echo "---- Android applicationId ----"
-          grep -n 'applicationId' app/build.gradle.kts || true
-          echo "---- Debug signing SHA-1 ----"
-          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android | grep -E 'SHA1:|SHA-1:'
-          
+          grep -n 'applicationId' app/build.gradle.kts
+          echo "---- Signing certificate SHA-1 from exact APK ----"
+          "$APKSIGNER" verify --print-certs "$APK" | grep -E 'Signer #1 certificate SHA-1 digest:|Signer #1 certificate DN:'
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
