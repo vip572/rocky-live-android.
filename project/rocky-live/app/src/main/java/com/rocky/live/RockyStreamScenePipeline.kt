@@ -127,12 +127,12 @@ class RockyStreamScenePipeline(
             stream.getGlInterface().addFilter(it)
         }
         val color = if (enabled) Color.BLACK else Color.TRANSPARENT
-        val frame = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+        val frame = privacyShieldBitmap
+            ?: Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also {
+                privacyShieldBitmap = it
+            }
         frame.eraseColor(color)
-        val previous = privacyShieldBitmap
-        privacyShieldBitmap = frame
         filter.setImage(frame)
-        if (previous != null && !previous.isRecycled) previous.recycle()
     }
 
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
