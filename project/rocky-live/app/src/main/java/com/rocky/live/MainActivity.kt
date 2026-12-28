@@ -212,25 +212,55 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun RockyLiveApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val studioPrefs = remember(context) {
+        context.getSharedPreferences("rocky_live_studio_settings", Context.MODE_PRIVATE)
+    }
     var tab by remember { mutableStateOf("Studio") }
-    var resolution by remember { mutableStateOf("720p") }
-    var shieldEnabled by remember { mutableStateOf(false) }
+    var resolution by remember { mutableStateOf(studioPrefs.getString("resolution", "720p") ?: "720p") }
+    var shieldEnabled by remember { mutableStateOf(studioPrefs.getBoolean("privacy_shield", false)) }
     var dialog by remember { mutableStateOf("") }
     var newSceneName by remember { mutableStateOf("") }
-    var browserUrl by remember { mutableStateOf("https://example.com") }
-    var subscriberCount by remember { mutableStateOf("1250") }
-    var subscriberAlert by remember { mutableStateOf("NEW SUBSCRIBER!") }
-    var showSubscriberAlert by remember { mutableStateOf(true) }
-    var browserAdded by remember { mutableStateOf(false) }
-    var activeScene by remember { mutableStateOf("Gameplay") }
-    val scenes = remember { mutableStateListOf("Gameplay", "Starting Soon", "BRB") }
+    var browserUrl by remember { mutableStateOf(studioPrefs.getString("browser_url", "https://example.com") ?: "https://example.com") }
+    var subscriberCount by remember { mutableStateOf(studioPrefs.getString("subscriber_count", "1250") ?: "1250") }
+    var subscriberAlert by remember { mutableStateOf(studioPrefs.getString("subscriber_alert", "NEW SUBSCRIBER!") ?: "NEW SUBSCRIBER!") }
+    var showSubscriberAlert by remember { mutableStateOf(studioPrefs.getBoolean("show_subscriber_alert", true)) }
+    var browserAdded by remember { mutableStateOf(studioPrefs.getBoolean("browser_added", false)) }
+    val initialScenes = remember(studioPrefs) {
+        studioPrefs.getString("scene_names", null)
+            ?.split("\\n")
+            ?.filter { it.isNotBlank() }
+            ?.take(20)
+            ?.ifEmpty { listOf("Gameplay", "Starting Soon", "BRB") }
+            ?: listOf("Gameplay", "Starting Soon", "BRB")
+    }
+    val scenes = remember { mutableStateListOf<String>().apply { addAll(initialScenes) } }
+    var activeScene by remember {
+        mutableStateOf(studioPrefs.getString("active_scene", null)?.takeIf { it in initialScenes } ?: initialScenes.first())
+    }
     val destinationsSelected = remember { mutableStateListOf("YouTube") }
     val destinations = listOf("YouTube", "Kick")
-    val context = androidx.compose.ui.platform.LocalContext.current
     var screenCaptureActive by remember { mutableStateOf(false) }
     var rtmpEndpoint by remember { mutableStateOf("") }
     var streamStartMessage by remember { mutableStateOf("") }
     var streamActive by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        scenes.toList(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
+        subscriberCount, subscriberAlert, showSubscriberAlert
+    ) {
+        studioPrefs.edit()
+            .putString("scene_names", scenes.joinToString("\\n"))
+            .putString("active_scene", activeScene)
+            .putString("resolution", resolution)
+            .putBoolean("privacy_shield", shieldEnabled)
+            .putString("browser_url", browserUrl)
+            .putBoolean("browser_added", browserAdded)
+            .putString("subscriber_count", subscriberCount)
+            .putString("subscriber_alert", subscriberAlert)
+            .putBoolean("show_subscriber_alert", showSubscriberAlert)
+            .apply()
+    }
+
     val projectionManager = remember(context) {
         context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
