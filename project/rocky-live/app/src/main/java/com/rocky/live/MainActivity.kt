@@ -10,6 +10,9 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -368,11 +371,37 @@ fun RockyLiveApp() {
                                         .background(Color(0xFF05080D), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(30.dp))
-                                        Text(activeScene.uppercase(), color = Color.White, fontWeight = FontWeight.Black)
-                                        if (browserAdded) Text("BROWSER SOURCE", color = Accent, fontSize = 10.sp)
-                                        Text("Scene layout preview • capture output not connected", color = Muted, fontSize = 9.sp)
+                                    if (browserAdded) {
+                                        AndroidView(
+                                            modifier = Modifier.fillMaxSize(),
+                                            factory = { viewContext ->
+                                                WebView(viewContext).apply {
+                                                    settings.javaScriptEnabled = true
+                                                    settings.domStorageEnabled = true
+                                                    settings.allowFileAccess = false
+                                                    settings.allowContentAccess = false
+                                                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                                    webViewClient = object : WebViewClient() {
+                                                        override fun shouldOverrideUrlLoading(
+                                                            view: WebView,
+                                                            request: WebResourceRequest
+                                                        ): Boolean {
+                                                            return request.url.scheme != "https"
+                                                        }
+                                                    }
+                                                    loadUrl(browserUrl)
+                                                }
+                                            },
+                                            update = { webView ->
+                                                if (webView.url != browserUrl) webView.loadUrl(browserUrl)
+                                            }
+                                        )
+                                    } else {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            Icon(Icons.Default.Layers, null, tint = Accent, modifier = Modifier.size(30.dp))
+                                            Text(activeScene.uppercase(), color = Color.White, fontWeight = FontWeight.Black)
+                                            Text("Add a source to build this scene", color = Muted, fontSize = 9.sp)
+                                        }
                                     }
                                     if (showSubscriberAlert) {
                                         Surface(color = Color(0xEE202B39), shape = RoundedCornerShape(10.dp), modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {
