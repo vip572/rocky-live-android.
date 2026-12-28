@@ -93,7 +93,11 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_SCENE_ASSET -> {
-                val path = intent.getStringExtra(EXTRA_SCENE_ASSET_PATH) ?: return START_NOT_STICKY
+                val path = intent.getStringExtra(EXTRA_SCENE_ASSET_PATH).orEmpty()
+                if (path.isBlank()) {
+                    runCatching { pipeline?.updateSceneAssetSnapshot(null) }
+                    return START_NOT_STICKY
+                }
                 val file = java.io.File(path)
                 runCatching {
                     if (file.isFile && file.length() in 1..8_000_000) {
