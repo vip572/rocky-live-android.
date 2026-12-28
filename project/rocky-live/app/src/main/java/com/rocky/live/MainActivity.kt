@@ -584,6 +584,60 @@ fun RockyLiveApp() {
         }
     }
 
+    // Decode only the active scene's media. Video refresh is capped at 2 FPS
+    // and frames are scaled before transfer to keep memory and CPU use bounded.
+    LaunchedEffect(activeScene, sceneMediaUris[activeScene], screenCaptureActive) {
+        val rawUri = sceneMediaUris[activeScene].orEmpty()
+        if (!screenCaptureActive) return@LaunchedEffect
+        if (rawUri.isBlank()) {
+            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_UPDATE_SCENE_ASSET
+                putExtra(ScreenCaptureService.EXTRA_SCENE_ASSET_PATH, "")
+            })
+            return@LaunchedEffect
+        }
+        val mediaUri = Uri.parse(rawUri)
+        val mime = runCatching { context.contentResolver.getType(mediaUri).orEmpty() }.getOrDefault("")
+        val video = mime.startsWith("video/")
+        val retriever = if (video) MediaMetadataRetriever().also {
+            it.setDataSource(context, mediaUri)
+        } else null
+        try {
+            var timestampUs = 0L
+            do {
+                val decoded = if (video) {
+                    retriever?.getFrameAtTime(timestampUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        .also { timestampUs += 500_000L }
+                } else {
+                    context.contentResolver.openInputStream(mediaUri)?.use { BitmapFactory.decodeStream(it) }
+                }
+                if (decoded != null) {
+                    try {
+                        val scaled = Bitmap.createScaledBitmap(decoded, 480, 270, true)
+                        val file = withContext(Dispatchers.IO) {
+                            File.createTempFile("rocky_media_", ".jpg", context.cacheDir).also { output ->
+                                output.outputStream().use { stream ->
+                                    check(scaled.compress(Bitmap.CompressFormat.JPEG, 70, stream))
+                                }
+                            }
+                        }
+                        scaled.recycle()
+                        context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                            action = ScreenCaptureService.ACTION_UPDATE_SCENE_ASSET
+                            putExtra(ScreenCaptureService.EXTRA_SCENE_ASSET_PATH, file.absolutePath)
+                        })
+                    } finally { decoded.recycle() }
+                }
+                if (!video) break
+                delay(500)
+            } while (screenCaptureActive && sceneMediaUris[activeScene] == rawUri)
+        } catch (error: Exception) {
+            streamStartMessage = "Unable to load this scene media file."
+        } finally {
+            runCatching { retriever?.release() }
+        }
+    }
+
     val projectionManager = remember(context) {
         context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
     }
