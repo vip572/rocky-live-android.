@@ -26,15 +26,10 @@ class ScreenCaptureService : Service(), ConnectChecker {
     companion object {
         const val EXTRA_RESULT_CODE = "projection_result_code"
         const val EXTRA_RESULT_DATA = "projection_result_data"
-        const val EXTRA_SUBSCRIBER_COUNT = "subscriber_count"
-        const val EXTRA_SUBSCRIBER_ALERT = "subscriber_alert"
         const val EXTRA_RTMP_ENDPOINT = "rtmp_endpoint"
         const val ACTION_STOP = "com.rocky.live.action.STOP_SCREEN_CAPTURE"
         const val ACTION_START_STREAM = "com.rocky.live.action.START_STREAM"
         const val ACTION_STOP_STREAM = "com.rocky.live.action.STOP_STREAM"
-        const val ACTION_UPDATE_OVERLAYS = "com.rocky.live.action.UPDATE_OVERLAYS"
-        const val ACTION_SUBSCRIBER_EVENT = "com.rocky.live.action.SUBSCRIBER_EVENT"
-        const val EXTRA_SUBSCRIBER_EVENT_TEXT = "subscriber_event_text"
         const val ACTION_UPDATE_SCENE = "com.rocky.live.action.UPDATE_SCENE"
         const val ACTION_UPDATE_PRIVACY_SHIELD = "com.rocky.live.action.UPDATE_PRIVACY_SHIELD"
         const val EXTRA_PRIVACY_SHIELD_ENABLED = "privacy_shield_enabled"
@@ -54,8 +49,6 @@ class ScreenCaptureService : Service(), ConnectChecker {
     private var pipeline: RockyStreamScenePipeline? = null
     private var pendingActiveScene: String? = null
     private var pendingSceneBrowserEnabled = false
-    private val alertHandler = Handler(Looper.getMainLooper())
-    private val hideSubscriberAlert = Runnable { pipeline?.hideSubscriberAlert() }
     private val streamTimeoutHandler = Handler(Looper.getMainLooper())
     private var streamConnectionPending = false
     private val streamConnectTimeout = Runnable {
@@ -75,25 +68,6 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 stopPipeline()
                 publishCaptureStatus("STOPPED")
                 stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_UPDATE_OVERLAYS -> {
-                val count = intent.getStringExtra(EXTRA_SUBSCRIBER_COUNT) ?: "0"
-                val alert = intent.getStringExtra(EXTRA_SUBSCRIBER_ALERT) ?: "NEW SUBSCRIBER!"
-                runCatching { pipeline?.updateSubscriberOverlays(count, alert) }
-                    .onFailure { Log.e("RockyStream", "Unable to update subscriber overlays", it) }
-                return START_NOT_STICKY
-            }
-            ACTION_SUBSCRIBER_EVENT -> {
-                val eventText = intent.getStringExtra(EXTRA_SUBSCRIBER_EVENT_TEXT)
-                    ?.filterNot { it.isISOControl() }?.trim()?.take(60)
-                    .orEmpty()
-                if (eventText.isNotEmpty()) {
-                    alertHandler.removeCallbacks(hideSubscriberAlert)
-                    runCatching { pipeline?.showSubscriberAlert(eventText) }
-                        .onFailure { Log.e("RockyStream", "Unable to display subscriber alert", it) }
-                    alertHandler.postDelayed(hideSubscriberAlert, 6_000L)
-                }
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_BROWSER_SOURCE -> {
@@ -213,11 +187,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
             projection = manager.getMediaProjection(resultCode, resultData)
                 ?: throw IllegalStateException("Screen capture permission was not granted")
             val scenePipeline = RockyStreamScenePipeline(this, this)
-            val ready = scenePipeline.prepareScreen(
-                projection!!,
-                intent.getStringExtra(EXTRA_SUBSCRIBER_COUNT) ?: "0",
-                intent.getStringExtra(EXTRA_SUBSCRIBER_ALERT) ?: "NEW SUBSCRIBER!"
-            )
+            val ready = scenePipeline.prepareScreen(projection!!)
             if (!ready) throw IllegalStateException("Video/audio encoder preparation failed")
             pipeline = scenePipeline
             pendingActiveScene?.let { sceneName ->
@@ -247,7 +217,6 @@ class ScreenCaptureService : Service(), ConnectChecker {
     }
 
     private fun stopPipeline() {
-        alertHandler.removeCallbacks(hideSubscriberAlert)
         streamConnectionPending = false
         streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
         val activePipeline = pipeline
