@@ -423,6 +423,7 @@ fun RockyLiveApp() {
     var streamStatus by remember { mutableStateOf("OFFLINE") }
     val liveChatLines = remember { mutableStateListOf<LiveChatLine>() }
     var liveChatStatus by remember { mutableStateOf("Chat is idle.") }
+    var liveChatRetryKey by remember { mutableStateOf(0) }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -461,7 +462,7 @@ fun RockyLiveApp() {
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
     val youtubeAccessToken = remember(context, tab) { SecureTokenStore.read(context, "google") }
-    LaunchedEffect(tab, streamStatus, youtubeAccessToken) {
+    LaunchedEffect(tab, streamStatus, youtubeAccessToken, liveChatRetryKey) {
         if (tab != "Chat" || streamStatus != "LIVE") {
             liveChatStatus = if (tab == "Chat") "Start a YouTube live stream to load its chat." else "Chat is idle."
             return@LaunchedEffect
@@ -470,43 +471,63 @@ fun RockyLiveApp() {
             liveChatStatus = "Connect YouTube in Settings to load live chat."
             return@LaunchedEffect
         }
+
         liveChatLines.clear()
-        liveChatStatus = "Refreshing YouTube authorization…"
-        try {
-            // Ask Google Identity Services for a current token whenever chat is
-            // opened. After the first consent, this normally requires no UI.
-            val currentToken = requestCurrentYouTubeAccessToken(context) ?: youtubeAccessToken
-            if (currentToken.isNullOrBlank()) {
-                liveChatStatus = "Reconnect YouTube in Settings to continue."
-                return@LaunchedEffect
-            }
-            SecureTokenStore.save(context, "google", currentToken, null)
-            liveChatStatus = "Connecting to YouTube live chat…"
-            val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(currentToken) }
-            var pageToken: String? = null
-            var consecutivePollFailures = 0
-            while (tab == "Chat" && streamStatus == "LIVE") {
-                val page = try {
-                    withContext(Dispatchers.IO) {
-                        fetchYouTubeLiveChatPage(currentToken, liveChatId, pageToken)
-                    }.also { consecutivePollFailures = 0 }
-                } catch (error: Exception) {
-                    consecutivePollFailures += 1
-                    liveChatStatus = "Chat connection interrupted. Reconnecting ($consecutivePollFailures/5)…"
-                    if (consecutivePollFailures >= 5) throw error
-                    delay((consecutivePollFailures * 2000L).coerceAtMost(10_000L))
-                    continue
+        var reconnectAttempt = 0
+        while (tab == "Chat" && streamStatus == "LIVE") {
+            try {
+                liveChatStatus = if (reconnectAttempt == 0) {
+                    "Refreshing YouTube authorization…"
+                } else {
+                    "Reconnecting to YouTube chat ($reconnectAttempt/5)…"
                 }
-                page.messages.forEach { line ->
-                    liveChatLines.add(line)
-                    if (liveChatLines.size > 150) liveChatLines.removeAt(0)
+                val currentToken = requestCurrentYouTubeAccessToken(context) ?: youtubeAccessToken
+                if (currentToken.isNullOrBlank()) {
+                    throw IllegalStateException("Reconnect YouTube in Settings to continue.")
                 }
-                pageToken = page.nextPageToken
-                liveChatStatus = "YouTube chat connected · " + liveChatLines.size + " recent messages"
-                delay(page.pollingIntervalMillis)
+                SecureTokenStore.save(context, "google", currentToken, null)
+                liveChatStatus = "Finding your active YouTube broadcast…"
+                val liveChatId = withContext(Dispatchers.IO) {
+                    findActiveYouTubeLiveChatId(currentToken)
+                }
+                var pageToken: String? = null
+                var consecutivePollFailures = 0
+                while (tab == "Chat" && streamStatus == "LIVE") {
+                    val page = try {
+                        withContext(Dispatchers.IO) {
+                            fetchYouTubeLiveChatPage(currentToken, liveChatId, pageToken)
+                        }.also { consecutivePollFailures = 0 }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        consecutivePollFailures += 1
+                        liveChatStatus = "Chat interrupted. Reconnecting ($consecutivePollFailures/5)…"
+                        if (consecutivePollFailures >= 5) throw error
+                        delay((consecutivePollFailures * 2000L).coerceAtMost(10_000L))
+                        continue
+                    }
+                    page.messages.forEach { line ->
+                        liveChatLines.add(line)
+                        if (liveChatLines.size > 150) liveChatLines.removeAt(0)
+                    }
+                    pageToken = page.nextPageToken
+                    liveChatStatus = "YouTube chat connected · " + liveChatLines.size + " recent messages"
+                    delay(page.pollingIntervalMillis)
+                }
+                reconnectAttempt = 0
+                break
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reconnectAttempt += 1
+                val reason = error.message?.take(140) ?: "YouTube chat connection failed."
+                liveChatStatus = "$reason Retrying ($reconnectAttempt/5)…"
+                if (reconnectAttempt >= 5) {
+                    liveChatStatus = "$reason Tap RECONNECT CHAT to try again."
+                    break
+                }
+                delay((reconnectAttempt * 3000L).coerceAtMost(15_000L))
             }
-        } catch (error: Exception) {
-            liveChatStatus = error.message?.take(180) ?: "Unable to load YouTube live chat."
         }
     }
 
@@ -971,6 +992,14 @@ fun RockyLiveApp() {
                                 Text("LIVE CHAT", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text(liveChatStatus, color = Muted, fontSize = 11.sp)
                                 Text("YouTube chat loads from the connected account while a YouTube stream is LIVE. Kick chat still needs Kick OAuth and its chat connection.", color = Muted, fontSize = 10.sp)
+                                OutlinedButton(
+                                    onClick = {
+                                        liveChatRetryKey += 1
+                                        liveChatStatus = "Reconnecting to YouTube chat…"
+                                    },
+                                    enabled = streamStatus == "LIVE",
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("RECONNECT CHAT") }
                             }
                         }
                         items(liveChatLines.size) { index ->
