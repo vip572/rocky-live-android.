@@ -237,6 +237,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
 
     private fun stopPipeline() {
         alertHandler.removeCallbacks(hideSubscriberAlert)
+        streamConnectionPending = false
+        streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
         val activePipeline = pipeline
         pipeline = null
         pendingActiveScene = null
