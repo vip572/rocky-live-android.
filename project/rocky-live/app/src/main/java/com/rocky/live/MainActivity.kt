@@ -208,8 +208,11 @@ private object SecureTokenStore {
 
 private data class LiveChatLine(val author: String, val message: String)
 
+private data class LiveSubscriberEvent(val id: String, val text: String)
+
 private data class LiveChatPage(
     val messages: List<LiveChatLine>,
+    val subscriberEvents: List<LiveSubscriberEvent>,
     val nextPageToken: String?,
     val pollingIntervalMillis: Long
 )
@@ -261,17 +264,40 @@ private fun fetchYouTubeLiveChatPage(
         accessToken
     )
     val items = response.optJSONArray("items")
-    val messages = buildList {
-        if (items != null) for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: continue
-            val snippet = item.optJSONObject("snippet") ?: continue
-            val author = item.optJSONObject("authorDetails")?.optString("displayName").orEmpty()
-            val message = snippet.optString("displayMessage").orEmpty()
-            if (message.isNotBlank()) add(LiveChatLine(author.ifBlank { "Viewer" }, message.take(500)))
+    val messages = mutableListOf<LiveChatLine>()
+    val subscriberEvents = mutableListOf<LiveSubscriberEvent>()
+    if (items != null) for (index in 0 until items.length()) {
+        val item = items.optJSONObject(index) ?: continue
+        val snippet = item.optJSONObject("snippet") ?: continue
+        val author = item.optJSONObject("authorDetails")?.optString("displayName")
+            ?.takeIf { it.isNotBlank() } ?: "Viewer"
+        val message = snippet.optString("displayMessage").orEmpty()
+        if (message.isNotBlank()) messages.add(LiveChatLine(author, message.take(500)))
+
+        // YouTube live chat exposes membership/sponsor events, not every new
+        // channel subscription. Convert supported membership events to alerts.
+        val eventType = snippet.optString("type")
+        val eventDetails = when (eventType) {
+            "newSponsorEventMessage" -> snippet.optJSONObject("newSponsorEventDetails")
+                ?.optString("memberLevelName")?.takeIf { it.isNotBlank() }
+                ?.let { "became a channel member ($it)" } ?: "became a channel member"
+            "memberMilestoneChatEvent" -> snippet.optJSONObject("memberMilestoneChatEventDetails")
+                ?.optInt("memberMonth", 0)?.takeIf { it > 0 }
+                ?.let { "celebrates $it months as a member" } ?: "sent a membership milestone"
+            "membershipGiftingEvent" -> snippet.optJSONObject("membershipGiftingEventDetails")
+                ?.optInt("giftMembershipsCount", 0)?.takeIf { it > 0 }
+                ?.let { "gifted $it channel memberships" } ?: "gifted channel memberships"
+            "giftMembershipReceivedEvent" -> "received a gifted channel membership"
+            else -> null
+        }
+        if (eventDetails != null) {
+            val eventId = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+            subscriberEvents.add(LiveSubscriberEvent(eventId, "$author $eventDetails"))
         }
     }
     return LiveChatPage(
         messages = messages,
+        subscriberEvents = subscriberEvents,
         nextPageToken = response.optString("nextPageToken").takeIf { it.isNotBlank() },
         pollingIntervalMillis = response.optLong("pollingIntervalMillis", 5000L).coerceIn(2000L, 30_000L)
     )
@@ -440,6 +466,7 @@ fun RockyLiveApp() {
             liveChatStatus = "Connecting to YouTube live chat…"
             val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(currentToken) }
             var pageToken: String? = null
+            var hasEstablishedEventBaseline = false
             while (tab == "Chat" && streamStatus == "LIVE") {
                 val page = withContext(Dispatchers.IO) {
                     fetchYouTubeLiveChatPage(currentToken, liveChatId, pageToken)
@@ -448,6 +475,15 @@ fun RockyLiveApp() {
                     liveChatLines.add(line)
                     if (liveChatLines.size > 150) liveChatLines.removeAt(0)
                 }
+                if (hasEstablishedEventBaseline && showSubscriberAlert) {
+                    page.subscriberEvents.forEach { event ->
+                        context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                            action = ScreenCaptureService.ACTION_SUBSCRIBER_EVENT
+                            putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_EVENT_TEXT, event.text)
+                        })
+                    }
+                }
+                hasEstablishedEventBaseline = true
                 pageToken = page.nextPageToken
                 liveChatStatus = "YouTube chat connected · " + liveChatLines.size + " recent messages"
                 delay(page.pollingIntervalMillis)
