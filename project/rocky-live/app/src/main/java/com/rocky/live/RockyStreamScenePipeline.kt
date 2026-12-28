@@ -3,6 +3,7 @@ package com.rocky.live
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.media.projection.MediaProjection
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
@@ -69,10 +70,15 @@ class RockyStreamScenePipeline(
 
     fun startRtmp(endpoint: String) {
         require(prepared) { "Prepare screen source before starting stream" }
-        require(endpoint.startsWith("rtmp://") || endpoint.startsWith("rtmps://")) {
-            "Only RTMP/RTMPS endpoints are accepted"
-        }
-        stream.startStream(endpoint)
+        val parsed = Uri.parse(endpoint.trim())
+        require(
+            (parsed.scheme.equals("rtmp", ignoreCase = true) ||
+                parsed.scheme.equals("rtmps", ignoreCase = true)) &&
+                !parsed.host.isNullOrBlank() &&
+                parsed.userInfo == null
+        ) { "Enter a valid RTMP/RTMPS server URL and stream key" }
+        check(!stream.isStreaming) { "Stream is already active" }
+        stream.startStream(endpoint.trim())
     }
 
     /** Stop RTMP transmission while keeping screen capture prepared. */
