@@ -51,6 +51,16 @@ class ScreenCaptureService : Service(), ConnectChecker {
     private var pipeline: RockyStreamScenePipeline? = null
     private val alertHandler = Handler(Looper.getMainLooper())
     private val hideSubscriberAlert = Runnable { pipeline?.hideSubscriberAlert() }
+    private val streamTimeoutHandler = Handler(Looper.getMainLooper())
+    private var streamConnectionPending = false
+    private val streamConnectTimeout = Runnable {
+        if (streamConnectionPending) {
+            streamConnectionPending = false
+            Log.e("RockyStream", "RTMP connection timed out")
+            runCatching { pipeline?.stopStreaming() }
+            publishStatus("FAILED")
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -102,6 +112,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
                 return START_NOT_STICKY
             }
             ACTION_STOP_STREAM -> {
+                streamConnectionPending = false
+                streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
                 val activePipeline = pipeline
                 if (activePipeline == null) {
                     publishStatus("OFFLINE")
@@ -127,12 +139,21 @@ class ScreenCaptureService : Service(), ConnectChecker {
                     publishStatus("FAILED")
                     return START_NOT_STICKY
                 }
+                if (streamConnectionPending) {
+                    publishStatus("CONNECTING")
+                    return START_NOT_STICKY
+                }
                 return try {
                     // startRtmp validates the RTMP(S) URI and rejects an already active stream.
+                    streamConnectionPending = true
                     activePipeline.startRtmp(endpoint)
+                    streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
+                    streamTimeoutHandler.postDelayed(streamConnectTimeout, 45_000L)
                     publishStatus("CONNECTING")
                     START_NOT_STICKY
                 } catch (error: Exception) {
+                    streamConnectionPending = false
+                    streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
                     // Never include the endpoint in logs: it can contain a private stream key.
                     Log.e("RockyStream", "Unable to start stream pipeline: " + (error.message ?: "unknown error").take(160))
                     publishStatus("FAILED")
@@ -238,6 +259,8 @@ class ScreenCaptureService : Service(), ConnectChecker {
     }
 
     override fun onConnectionSuccess() {
+        streamConnectionPending = false
+        streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
         Log.i("RockyStream", "RTMP connection established")
         publishStatus("LIVE")
     }
@@ -247,16 +270,22 @@ class ScreenCaptureService : Service(), ConnectChecker {
     }
 
     override fun onConnectionFailed(reason: String) {
+        streamConnectionPending = false
+        streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
         Log.e("RockyStream", "RTMP connection failed: " + reason.take(180))
         publishStatus("FAILED")
     }
 
     override fun onDisconnect() {
+        streamConnectionPending = false
+        streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
         Log.i("RockyStream", "RTMP disconnected")
         publishStatus("OFFLINE")
     }
 
     override fun onAuthError() {
+        streamConnectionPending = false
+        streamTimeoutHandler.removeCallbacks(streamConnectTimeout)
         Log.e("RockyStream", "RTMP authentication failed")
         publishStatus("FAILED")
     }
