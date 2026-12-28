@@ -114,44 +114,72 @@ private object OAuthPkce {
 }
 
 private object SecureTokenStore {
-    private const val KEY_ALIAS = "rocky_live_oauth_tokens_v1"
     private const val PREFS_NAME = "rocky_live_secure_tokens"
-    private const val TOKEN_KEY = "encrypted_token"
+    private val allowedProviders = setOf("google", "kick")
 
-    fun save(context: Context, token: String): Boolean = runCatching {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        val packed = cipher.iv + encrypted
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(TOKEN_KEY, Base64.encodeToString(packed, Base64.NO_WRAP)).commit()
-    }.getOrDefault(false)
+    private fun entry(provider: String, kind: String): String {
+        require(provider in allowedProviders)
+        require(kind == "access" || kind == "refresh")
+        return "${provider}_${kind}"
+    }
 
-    fun read(context: Context): String? = runCatching {
-        val packed = Base64.decode(
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(TOKEN_KEY, null)
-                ?: return null,
-            Base64.NO_WRAP
-        )
-        if (packed.size <= 12) return null
-        val iv = packed.copyOfRange(0, 12)
-        val encrypted = packed.copyOfRange(12, packed.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        String(cipher.doFinal(encrypted), Charsets.UTF_8)
+    fun save(context: Context, provider: String, accessToken: String, refreshToken: String?): Boolean =
+        runCatching {
+            require(accessToken.isNotBlank())
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            editor.putString(entry(provider, "access"), encrypt(provider, accessToken))
+            if (refreshToken.isNullOrBlank()) editor.remove(entry(provider, "refresh"))
+            else editor.putString(entry(provider, "refresh"), encrypt(provider, refreshToken))
+            editor.commit()
+        }.getOrDefault(false)
+
+    fun read(context: Context, provider: String, kind: String = "access"): String? = runCatching {
+        val packed = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(entry(provider, kind), null) ?: return null
+        decrypt(provider, packed)
     }.getOrNull()
 
-    fun clear(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().remove(TOKEN_KEY).commit()
-
-    private fun getOrCreateKey(): SecretKey {
+    /** Local logout: remove both tokens and the provider's encryption key. */
+    fun clear(context: Context, provider: String): Boolean = runCatching {
+        require(provider in allowedProviders)
+        val removed = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().remove(entry(provider, "access")).remove(entry(provider, "refresh")).commit()
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        if (keyStore.containsAlias(keyAlias(provider))) keyStore.deleteEntry(keyAlias(provider))
+        removed
+    }.getOrDefault(false)
+
+    private fun encrypt(provider: String, token: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(provider))
+        val packed = cipher.iv + cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(provider: String, encoded: String): String {
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        require(packed.size > 12)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            getOrCreateKey(provider),
+            GCMParameterSpec(128, packed.copyOfRange(0, 12))
+        )
+        return String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8)
+    }
+
+    private fun keyAlias(provider: String) = "rocky_live_${provider}_oauth_v2"
+
+    private fun getOrCreateKey(provider: String): SecretKey {
+        require(provider in allowedProviders)
+        val alias = keyAlias(provider)
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
