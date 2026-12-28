@@ -528,6 +528,10 @@ fun RockyLiveApp() {
                 action = ScreenCaptureService.ACTION_UPDATE_SCENE
                 putExtra(ScreenCaptureService.EXTRA_ACTIVE_SCENE, activeScene)
             })
+            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_UPDATE_PRIVACY_SHIELD
+                putExtra(ScreenCaptureService.EXTRA_PRIVACY_SHIELD_ENABLED, shieldEnabled)
+            })
         }
     }
 
@@ -682,6 +686,11 @@ fun RockyLiveApp() {
                                         Text("Protects ROCKY LIVE screens from screenshots and screen capture", color = Muted, fontSize = 10.sp)
                                     }
                                     Switch(checked = shieldEnabled, onCheckedChange = { shieldEnabled = it })
+                                    Text(
+                                        "When enabled, the outgoing stream is covered by a privacy frame. Turn it off to show the captured screen again.",
+                                        color = Muted,
+                                        fontSize = 10.sp
+                                    )
                                 }
                                 Text("Protects this app's own screens. Android does not let this switch hide other apps' notifications or guarantee that all external content is private.", color = Muted, fontSize = 10.sp)
                             }
