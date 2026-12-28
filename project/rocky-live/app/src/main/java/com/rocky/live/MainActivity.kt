@@ -251,20 +251,35 @@ fun RockyLiveApp() {
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(receiverContext: Context?, intent: Intent?) {
-                if (intent?.action == ScreenCaptureService.ACTION_STREAM_STATUS) {
-                    val status = intent.getStringExtra(ScreenCaptureService.EXTRA_STREAM_STATUS) ?: "OFFLINE"
-                    streamStatus = status
-                    streamActive = status == "CONNECTING" || status == "LIVE"
-                    streamStartMessage = when (status) {
-                        "LIVE" -> "Streaming connection established."
-                        "CONNECTING" -> "Connecting to streaming platform…"
-                        "FAILED" -> "Stream connection failed. Check the platform URL and stream key."
-                        else -> if (streamStatus == "OFFLINE") "Stream is offline." else ""
+                when (intent?.action) {
+                    ScreenCaptureService.ACTION_STREAM_STATUS -> {
+                        val status = intent.getStringExtra(ScreenCaptureService.EXTRA_STREAM_STATUS) ?: "OFFLINE"
+                        streamStatus = status
+                        streamActive = status == "CONNECTING" || status == "LIVE"
+                        streamStartMessage = when (status) {
+                            "LIVE" -> "Streaming connection established."
+                            "CONNECTING" -> "Connecting to streaming platform…"
+                            "FAILED" -> "Stream connection failed. Check the platform URL and stream key."
+                            else -> if (streamStatus == "OFFLINE") "Stream is offline." else ""
+                        }
+                    }
+                    ScreenCaptureService.ACTION_CAPTURE_STATUS -> {
+                        val status = intent.getStringExtra(ScreenCaptureService.EXTRA_CAPTURE_STATUS) ?: "FAILED"
+                        screenCaptureActive = status == "READY"
+                        if (status == "FAILED") {
+                            streamStartMessage = "Screen capture could not start. Please grant permission and try again."
+                        } else if (status == "STOPPED") {
+                            streamStartMessage = "Screen capture stopped."
+                        } else if (status == "READY") {
+                            streamStartMessage = "Screen capture is ready."
+                        }
                     }
                 }
             }
         }
-        val filter = IntentFilter(ScreenCaptureService.ACTION_STREAM_STATUS)
+        val filter = IntentFilter(ScreenCaptureService.ACTION_STREAM_STATUS).apply {
+            addAction(ScreenCaptureService.ACTION_CAPTURE_STATUS)
+        }
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") context.registerReceiver(receiver, filter)
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
@@ -307,9 +322,13 @@ fun RockyLiveApp() {
                 putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_COUNT, subscriberCount)
                 putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_ALERT, subscriberAlert)
             }
+            screenCaptureActive = false
+            streamStartMessage = "Preparing screen capture…"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
             else context.startService(serviceIntent)
-            screenCaptureActive = true
+        } else {
+            screenCaptureActive = false
+            streamStartMessage = "Screen capture permission was not granted."
         }
     }
 
