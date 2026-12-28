@@ -6,10 +6,13 @@ import android.content.Context
 import android.media.projection.MediaProjectionManager
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +49,13 @@ fun RockyLiveApp() {
     var screenCaptureOn by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val rockyLogo = remember {
+        runCatching {
+            val encoded = context.assets.open("rocky_playz_logo.b64").bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size).asImageBitmap()
+        }.getOrNull()
+    }
     val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         screenCaptureOn = result.resultCode == android.app.Activity.RESULT_OK && result.data != null
     }
@@ -67,6 +78,10 @@ fun RockyLiveApp() {
             ) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (rockyLogo != null) {
+                            Image(bitmap = rockyLogo, contentDescription = "ROCKY PLAYZ logo", modifier = Modifier.size(64.dp))
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text("ROCKY PLAYZ", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                             Text("ROCKY LIVE", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
