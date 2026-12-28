@@ -51,7 +51,7 @@ class RockyStreamScenePipeline(
 
     fun updateSubscriberOverlays(count: String, alert: String) {
         subscriberCountFilter?.setText("SUBS  " + count.filter(Char::isDigit).take(9), 24f, Color.WHITE, Color.TRANSPARENT)
-        subscriberAlertFilter?.setText(alert.take(60), 28f, Color.WHITE, Color.TRANSPARENT)
+        subscriberAlertFilter?.setText(alert.filterNot { it.isISOControl() }.take(60), 28f, Color.WHITE, Color.TRANSPARENT)
     }
 
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
