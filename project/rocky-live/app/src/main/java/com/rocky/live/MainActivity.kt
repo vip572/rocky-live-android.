@@ -43,6 +43,7 @@ fun RockyLiveApp() {
     var resolution by remember { mutableStateOf("720p") }
     var micOn by remember { mutableStateOf(false) }
     var screenCaptureOn by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         screenCaptureOn = result.resultCode == android.app.Activity.RESULT_OK && result.data != null
@@ -52,7 +53,6 @@ fun RockyLiveApp() {
         if (!granted) dialog = "mic_denied"
     }
     val selected = remember { mutableStateListOf("YouTube Full Live") }
-    var dialog by remember { mutableStateOf("") }
     var overlayInput by remember { mutableStateOf("") }
     var overlayText by remember { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<Uri?>(null) }
