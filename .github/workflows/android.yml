@@ -217,13 +217,17 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("build.gradle.kts")
           s = p.read_text()
-          s, n1 = re.subn(r'(id\\("com\\.android\\.application"\\) version ")[^"]+(" apply false)', r'\\g<1>8.10.1\\2', s, count=1)
-          s, n2 = re.subn(r'(id\\("org\\.jetbrains\\.kotlin\\.(?:android|plugin\\.compose)"\\) version ")[^"]+(" apply false)', r'\\g<1>2.2.21\\2', s)
-          if n1 != 1 or n2 != 2:
-              raise SystemExit(f"Unexpected Gradle plugin declarations: AGP={n1}, Kotlin={n2}")
+          replacements = {
+              'id("com.android.application") version "8.7.3" apply false': 'id("com.android.application") version "8.10.1" apply false',
+              'id("org.jetbrains.kotlin.android") version "2.0.21" apply false': 'id("org.jetbrains.kotlin.android") version "2.2.21" apply false',
+              'id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false': 'id("org.jetbrains.kotlin.plugin.compose") version "2.2.21" apply false',
+          }
+          for old, new in replacements.items():
+              if old not in s:
+                  raise SystemExit(f"Missing expected plugin declaration: {old}")
+              s = s.replace(old, new, 1)
           p.write_text(s)
           PY
 
