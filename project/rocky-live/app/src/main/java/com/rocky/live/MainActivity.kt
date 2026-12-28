@@ -384,6 +384,7 @@ fun RockyLiveApp() {
     var showSubscriberAlert by remember { mutableStateOf(studioPrefs.getBoolean("show_subscriber_alert", true)) }
     var browserAdded by remember { mutableStateOf(studioPrefs.getBoolean("browser_added", false)) }
     var browserWebView by remember { mutableStateOf<WebView?>(null) }
+    var browserCaptureWebView by remember { mutableStateOf<WebView?>(null) }
     val initialScenes = remember(studioPrefs) {
         studioPrefs.getString("scene_names", null)
             ?.split("\n")
@@ -521,11 +522,12 @@ fun RockyLiveApp() {
         }
     }
 
-    // Capture the browser source at a low, bounded rate and pass a private cache-file
-    // path to the foreground service. The bitmap itself is never sent through Binder.
-    LaunchedEffect(browserAdded, browserUrl, tab, screenCaptureActive) {
-        while (browserAdded && tab == "Scenes" && screenCaptureActive) {
-            val webView = browserWebView
+    // Capture from a dedicated persistent WebView, so the browser source keeps
+    // updating even when the user leaves the Scenes tab. Keep the frame rate
+    // bounded to reduce CPU, memory and encoder pressure on lower-RAM phones.
+    LaunchedEffect(browserAdded, browserUrl, screenCaptureActive) {
+        while (browserAdded && screenCaptureActive) {
+            val webView = browserCaptureWebView
             if (webView != null) {
                 runCatching {
                     val frame = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
@@ -809,7 +811,7 @@ fun RockyLiveApp() {
                                     Spacer(Modifier.width(6.dp))
                                     Text(if (browserAdded) "EDIT BROWSER SOURCE" else "ADD BROWSER SOURCE")
                                 }
-                                Text("Browser snapshots are sent to the stream compositor while this scene preview is open and screen capture is active.", color = Muted, fontSize = 10.sp)
+                                Text("Browser source keeps updating in the background while screen capture is active, even when you switch tabs.", color = Muted, fontSize = 10.sp)
                                 HorizontalDivider(color = Color(0xFF293548))
                                 Text("SCREEN / GAME CAPTURE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(
@@ -841,7 +843,7 @@ fun RockyLiveApp() {
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("STOP SCREEN CAPTURE") }
                                 }
-                                Text("Screen/game capture is the shared base source. Browser snapshots are composited as an additional stream layer while the Scenes preview is open.", color = Muted, fontSize = 10.sp)
+                                Text("Screen/game capture is the base layer. Browser source is composited as an additional layer and keeps updating while capture is active.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
@@ -901,6 +903,40 @@ fun RockyLiveApp() {
                     }
                 }
             }
+        }
+        // Keep a dedicated browser renderer alive outside the Scenes tab.
+        if (browserAdded) {
+            AndroidView(
+                modifier = Modifier.size(width = 480.dp, height = 270.dp).offset(x = 2000.dp),
+                factory = { viewContext ->
+                    WebView(viewContext).apply {
+                        browserCaptureWebView = this
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                                request.url.scheme != "https"
+                        }
+                        loadUrl(browserUrl)
+                    }
+                },
+                update = { webView ->
+                    if (webView.url != browserUrl) webView.loadUrl(browserUrl)
+                }
+            )
+        }
+    }
+
+    DisposableEffect(browserAdded) {
+        onDispose {
+            browserCaptureWebView?.let { webView ->
+                runCatching { webView.stopLoading() }
+                runCatching { webView.destroy() }
+            }
+            browserCaptureWebView = null
         }
     }
 
