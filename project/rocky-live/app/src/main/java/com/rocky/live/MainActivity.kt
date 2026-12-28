@@ -504,18 +504,19 @@ fun RockyLiveApp() {
     // Capture from a dedicated persistent WebView, so the browser source keeps
     // updating even when the user leaves the Scenes tab. Keep the frame rate
     // bounded to reduce CPU, memory and encoder pressure on lower-RAM phones.
-    LaunchedEffect(browserAdded, browserUrl, screenCaptureActive) {
-        while (browserAdded && screenCaptureActive) {
+    LaunchedEffect(browserAdded, browserUrl, screenCaptureActive, activeScene, sceneBrowserEnabled[activeScene]) {
+        // Render only for the active scene that actually uses the browser source.
+        while (browserAdded && screenCaptureActive && sceneBrowserEnabled[activeScene] == true) {
             val webView = browserCaptureWebView
             if (webView != null) {
                 runCatching {
-                    val frame = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+                    val frame = Bitmap.createBitmap(480, 270, Bitmap.Config.ARGB_8888)
                     try {
                         webView.draw(Canvas(frame))
                         val snapshot = withContext(Dispatchers.IO) {
                             File.createTempFile("rocky_browser_", ".jpg", context.cacheDir).also { file ->
                                 file.outputStream().use { output ->
-                                    check(frame.compress(Bitmap.CompressFormat.JPEG, 78, output)) {
+                                    check(frame.compress(Bitmap.CompressFormat.JPEG, 68, output)) {
                                         "Unable to encode browser source snapshot"
                                     }
                                 }
@@ -535,7 +536,8 @@ fun RockyLiveApp() {
                     }
                 }
             }
-            delay(500)
+            // 4 FPS is a bounded overlay refresh; screen/game video remains 30 FPS.
+            delay(250)
         }
     }
 
