@@ -230,7 +230,7 @@ fun RockyLiveApp() {
     var browserAdded by remember { mutableStateOf(studioPrefs.getBoolean("browser_added", false)) }
     val initialScenes = remember(studioPrefs) {
         studioPrefs.getString("scene_names", null)
-            ?.split("\\n")
+            ?.split("\n")
             ?.filter { it.isNotBlank() }
             ?.take(20)
             ?.ifEmpty { listOf("Gameplay", "Starting Soon", "BRB") }
@@ -274,7 +274,7 @@ fun RockyLiveApp() {
         subscriberCount, subscriberAlert, showSubscriberAlert
     ) {
         studioPrefs.edit()
-            .putString("scene_names", scenes.joinToString("\\n"))
+            .putString("scene_names", scenes.joinToString("\n"))
             .putString("active_scene", activeScene)
             .putString("resolution", resolution)
             .putBoolean("privacy_shield", shieldEnabled)
@@ -284,6 +284,13 @@ fun RockyLiveApp() {
             .putString("subscriber_alert", subscriberAlert)
             .putBoolean("show_subscriber_alert", showSubscriberAlert)
             .apply()
+        if (screenCaptureActive) {
+            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_UPDATE_OVERLAYS
+                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_COUNT, subscriberCount)
+                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_ALERT, subscriberAlert)
+            })
+        }
     }
 
     val projectionManager = remember(context) {
@@ -626,7 +633,7 @@ fun RockyLiveApp() {
             confirmButton = {
                 TextButton(onClick = {
                     val name = newSceneName.trim()
-                    if (name.isNotEmpty() && scenes.none { it.equals(name, ignoreCase = true) }) {
+                    if (name.isNotEmpty() && name.length <= 40 && scenes.size < 20 && scenes.none { it.equals(name, ignoreCase = true) }) {
                         scenes.add(name)
                         activeScene = name
                     }
