@@ -44,6 +44,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         const val EXTRA_STREAM_STATUS = "stream_status"
         const val ACTION_CAPTURE_STATUS = "com.rocky.live.action.CAPTURE_STATUS"
         const val EXTRA_CAPTURE_STATUS = "capture_status"
+        const val EXTRA_CAPTURE_MESSAGE = "capture_message"
         private const val CHANNEL_ID = "rocky_screen_capture"
         private const val NOTIFICATION_ID = 4102
     }
@@ -181,6 +182,7 @@ class ScreenCaptureService : Service(), ConnectChecker {
         @Suppress("DEPRECATION")
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         if (resultCode != android.app.Activity.RESULT_OK || resultData == null) {
+            publishCaptureStatus("FAILED", "Android did not return valid screen-capture permission data.")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -219,7 +221,10 @@ class ScreenCaptureService : Service(), ConnectChecker {
             START_NOT_STICKY
         } catch (error: Exception) {
             Log.e("RockyStream", "Unable to prepare capture pipeline", error)
-            publishCaptureStatus("FAILED")
+            publishCaptureStatus(
+                "FAILED",
+                (error.message ?: error.javaClass.simpleName).take(180)
+            )
             stopPipeline()
             stopSelf()
             START_NOT_STICKY
@@ -264,10 +269,11 @@ class ScreenCaptureService : Service(), ConnectChecker {
         })
     }
 
-    private fun publishCaptureStatus(status: String) {
+    private fun publishCaptureStatus(status: String, message: String? = null) {
         sendBroadcast(Intent(ACTION_CAPTURE_STATUS).apply {
             setPackage(packageName)
             putExtra(EXTRA_CAPTURE_STATUS, status)
+            if (!message.isNullOrBlank()) putExtra(EXTRA_CAPTURE_MESSAGE, message)
         })
     }
 
