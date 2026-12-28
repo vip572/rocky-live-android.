@@ -53,6 +53,7 @@ fun RockyLiveApp() {
     var resolution by remember { mutableStateOf("720p") }
     var micOn by remember { mutableStateOf(false) }
     var screenCaptureOn by remember { mutableStateOf(false) }
+    var shieldActive by remember { mutableStateOf(false) }
     var projectionIntent by remember { mutableStateOf<Intent?>(null) }
     var previewSurface by remember { mutableStateOf<SurfaceView?>(null) }
     var activeProjection by remember { mutableStateOf<MediaProjection?>(null) }
@@ -144,8 +145,18 @@ fun RockyLiveApp() {
                                     update = { previewSurface = it },
                                     modifier = Modifier.fillMaxSize()
                                 )
-                                if (overlayText.isNotBlank()) {
+                                if (overlayText.isNotBlank() && !shieldActive) {
                                     Text(overlayText, color = Accent, modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp))
+                                }
+                                if (shieldActive) {
+                                    Box(Modifier.fillMaxSize().background(Color(0xFF05070B)), contentAlignment = Alignment.Center) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(Icons.Default.Shield, null, tint = Accent, modifier = Modifier.size(48.dp))
+                                            Spacer(Modifier.height(10.dp))
+                                            Text("ROCKY LIVE PRIVACY SHIELD", color = Color.White, fontWeight = FontWeight.Black)
+                                            Text("Stream privacy cover is ON", color = Muted, fontSize = 11.sp)
+                                        }
+                                    }
                                 }
                             } else {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -214,6 +225,16 @@ fun RockyLiveApp() {
                         ActionTile("▧", "Image overlay", Modifier.weight(1f)) { imagePicker.launch("image/*") }
                     }
                     if (imageUri != null) Text("Image selected: ready for overlay-engine integration", color = Accent, fontSize = 11.sp)
+                }
+                item {
+                    Section("LIVE CONTROLS")
+                    OutlinedButton(onClick = { shieldActive = !shieldActive }, modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (shieldActive) Accent else Color.White)) {
+                        Icon(Icons.Default.Shield, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (shieldActive) "TURN OFF PRIVACY SHIELD" else "TURN ON PRIVACY SHIELD")
+                    }
+                    Text(if (shieldActive) "Privacy cover is active in the preview." else "Shield covers the preview with a privacy screen.", color = Muted, fontSize = 10.sp)
                 }
                 item {
                     Button(onClick = { dialog = "stream" }, modifier = Modifier.fillMaxWidth().height(54.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
