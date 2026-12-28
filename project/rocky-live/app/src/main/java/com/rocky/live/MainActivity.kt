@@ -238,6 +238,8 @@ fun RockyLiveApp() {
             val serviceIntent = Intent(context, ScreenCaptureService::class.java).apply {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_COUNT, subscriberCount)
+                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_ALERT, subscriberAlert)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(serviceIntent)
             else context.startService(serviceIntent)
@@ -456,7 +458,7 @@ fun RockyLiveApp() {
                                 HorizontalDivider(color = Color(0xFF293548))
                                 Text("SCREEN / GAME CAPTURE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (screenCaptureActive) "Screen capture and 720p30 H.264 test encoder started."
+                                    if (screenCaptureActive) "Screen capture permission accepted; 720p30 scene/encoder pipeline prepared."
                                     else "Capture your Android screen or a game after Android's system consent prompt.",
                                     color = if (screenCaptureActive) Accent else Muted,
                                     fontSize = 10.sp
@@ -484,7 +486,7 @@ fun RockyLiveApp() {
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("STOP SCREEN CAPTURE") }
                                 }
-                                Text("H.264 encode test is active locally. Scene overlays and RTMP transmission are not connected yet.", color = Muted, fontSize = 10.sp)
+                                Text("Scene overlays are prepared for the stream compositor. RTMP transmission still needs a valid platform stream endpoint.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
