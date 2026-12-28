@@ -2,6 +2,11 @@ package com.rocky.live
 
 import android.net.Uri
 import android.os.Bundle
+import android.content.Context
+import android.media.projection.MediaProjectionManager
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -37,8 +42,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RockyLiveApp() {
     var resolution by remember { mutableStateOf("720p") }
-    var micOn by remember { mutableStateOf(true) }
-    var facecamOn by remember { mutableStateOf(false) }
+    var micOn by remember { mutableStateOf(false) }
+    var screenCaptureOn by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        screenCaptureOn = result.resultCode == android.app.Activity.RESULT_OK && result.data != null
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        micOn = granted
+        if (!granted) dialog = "mic_denied"
+    }
     val selected = remember { mutableStateListOf("YouTube Full Live") }
     var dialog by remember { mutableStateOf("") }
     var overlayInput by remember { mutableStateOf("") }
@@ -115,13 +128,21 @@ fun RockyLiveApp() {
                 item {
                     Section("SOURCES & AUDIO")
                     PanelCard {
-                        SourceToggle("Screen capture", "Android screen-sharing permission flow", false) { dialog = "screen" }
+                        SourceToggle("Screen capture", if (screenCaptureOn) "Android permission granted" else "Tap to request screen-sharing permission", screenCaptureOn) {
+                            if (!it) screenCaptureOn = false else {
+                                val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+                            }
+                        }
                         HorizontalDivider(color = Color(0xFF293548))
-                        SourceToggle("Microphone", "Voice input setting", micOn) { micOn = it }
+                        SourceToggle("Microphone", if (micOn) "Microphone permission granted" else "Required audio input", micOn) {
+                            if (!it) micOn = false else {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
+                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
                         HorizontalDivider(color = Color(0xFF293548))
-                        SourceToggle("Facecam", "Camera overlay setting", facecamOn) { facecamOn = it }
-                        HorizontalDivider(color = Color(0xFF293548))
-                        SourceToggle("Game audio", "Supported apps only", false) { dialog = "audio" }
+                        SourceToggle("Game audio", "Android 10+; capture-permitted apps only", false) { dialog = "audio" }
                     }
                 }
                 item {
@@ -170,10 +191,10 @@ fun RockyLiveApp() {
             confirmButton = { TextButton(onClick = { overlayText = overlayInput; dialog = "" }) { Text("Add to preview") } },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
         )
-        "screen", "camera", "audio" -> AlertDialog(
+        "audio", "mic_denied" -> AlertDialog(
             onDismissRequest = { dialog = "" },
-            title = { Text("Source integration pending") },
-            text = { Text("The control is now interactive, but Android capture/camera/audio service integration is not connected yet.") },
+            title = { Text(if (dialog == "audio") "Game audio support" else "Microphone permission needed") },
+            text = { Text(if (dialog == "audio") "Game audio capture requires Android 10+ and a game that allows playback capture. Audio mixing and stream output are not connected in this build." else "Allow microphone access in Android app settings to enable this source.") },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("OK") } }
         )
         "stream" -> AlertDialog(
