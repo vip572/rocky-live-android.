@@ -24,6 +24,7 @@ class RockyStreamScenePipeline(
     private val appContext = context.applicationContext
     private val stream = GenericStream(appContext, connectChecker, NoVideoSource(), MicrophoneSource())
     private var browserFilter: ImageFilterRender? = null
+    private var sceneAssetFilter: ImageFilterRender? = null
     private var browserSourceEnabled = true
     private var activeSceneFilter: TextFilterRender? = null
     private var screenVisibilityFilter: ImageFilterRender? = null
@@ -117,6 +118,25 @@ class RockyStreamScenePipeline(
         filter.setImage(frame)
     }
 
+    /** Supply an image/video frame as the active scene's independent media layer. */
+    fun updateSceneAssetSnapshot(bitmap: Bitmap?) {
+        if (!prepared) return
+        if (bitmap == null || bitmap.isRecycled) {
+            sceneAssetFilter?.setScale(0f, 0f)
+            return
+        }
+        val safeCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return
+        val filter = sceneAssetFilter ?: ImageFilterRender().also {
+            it.setScale(0.62f, 0.62f)
+            it.setPosition(0.30f, -0.25f)
+            sceneAssetFilter = it
+            stream.getGlInterface().addFilter(it)
+        }
+        filter.setScale(0.62f, 0.62f)
+        filter.setPosition(0.30f, -0.25f)
+        filter.setImage(safeCopy)
+    }
+
     /** Supply a current browser WebView snapshot as a GL-composited scene layer. */
     fun updateBrowserSnapshot(bitmap: Bitmap) {
         if (!prepared || !browserSourceEnabled || bitmap.isRecycled) return
@@ -154,6 +174,7 @@ class RockyStreamScenePipeline(
         runCatching { stream.release() }
         prepared = false
         browserFilter = null
+        sceneAssetFilter = null
         activeSceneFilter = null
         screenVisibilityFilter = null
         screenVisibilityBitmap?.let { if (!it.isRecycled) it.recycle() }
