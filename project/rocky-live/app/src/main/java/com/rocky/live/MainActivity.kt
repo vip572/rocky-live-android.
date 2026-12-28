@@ -758,54 +758,71 @@ fun RockyLiveApp() {
                     "Studio" -> {
                         item {
                             PanelCard {
-                                Text("STREAM DESTINATIONS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                destinations.forEach { name ->
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(if (name == "YouTube") Icons.Default.PlayCircle else Icons.Default.SportsEsports, null, tint = Accent)
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(name, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                        Checkbox(destinationsSelected.contains(name), { checked ->
-                                            if (checked && !destinationsSelected.contains(name)) destinationsSelected.add(name)
-                                            if (!checked) destinationsSelected.remove(name)
-                                        })
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("DESTINATION", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.PlayCircle, null, tint = Accent, modifier = Modifier.size(20.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("YouTube", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Checkbox(
+                                        checked = destinationsSelected.contains("YouTube"),
+                                        onCheckedChange = { checked ->
+                                            if (checked && !destinationsSelected.contains("YouTube")) destinationsSelected.add("YouTube")
+                                            if (!checked) destinationsSelected.remove("YouTube")
+                                        }
+                                    )
+                                }
+                                HorizontalDivider(color = Color(0xFF293344))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("OUTPUT", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text("Resolution", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Choice("720p", resolution == "720p") {
+                                        resolution = "720p"
+                                        studioPrefs.edit().putString("resolution", "720p").apply()
+                                    }
+                                    Choice("1080p", resolution == "1080p") {
+                                        resolution = "1080p"
+                                        studioPrefs.edit().putString("resolution", "1080p").apply()
                                     }
                                 }
-                                Text("Selected: ${destinationsSelected.size}", color = Accent, fontSize = 11.sp)
-                            }
-                        }
-                        item {
-                            PanelCard {
-                                Text("BROADCAST SETTINGS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text("Output resolution", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Choice("720p", resolution == "720p") { resolution = "720p" }
-                                    Choice("1080p", resolution == "1080p") { resolution = "1080p" }
-                                }
-                                Text("Live engine and platform account connection are not active yet.", color = Muted, fontSize = 11.sp)
                             }
                         }
                         item {
                             PanelCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Shield, null, tint = Accent, modifier = Modifier.size(28.dp))
-                                    Spacer(Modifier.width(10.dp))
+                                    Icon(Icons.Default.Shield, null, tint = Accent, modifier = Modifier.size(23.dp))
+                                    Spacer(Modifier.width(9.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("PRIVACY SHIELD", color = Color.White, fontWeight = FontWeight.Bold)
-                                        Text("Protects ROCKY LIVE screens from screenshots and screen capture", color = Muted, fontSize = 10.sp)
+                                        Text(if (shieldEnabled) "Enabled" else "Disabled", color = Muted, fontSize = 10.sp)
                                     }
-                                    Switch(checked = shieldEnabled, onCheckedChange = { shieldEnabled = it })
-                                    Text(
-                                        "When enabled, the outgoing stream is covered by a privacy frame. Turn it off to show the captured screen again.",
-                                        color = Muted,
-                                        fontSize = 10.sp
+                                    Switch(
+                                        checked = shieldEnabled,
+                                        onCheckedChange = {
+                                            shieldEnabled = it
+                                            studioPrefs.edit().putBoolean("privacy_shield", it).apply()
+                                        }
                                     )
                                 }
-                                Text("Protects this app's own screens. Android does not let this switch hide other apps' notifications or guarantee that all external content is private.", color = Muted, fontSize = 10.sp)
+                                Text(
+                                    "Protects this app's own screens. It cannot hide other apps' notifications.",
+                                    color = Muted,
+                                    fontSize = 10.sp
+                                )
                             }
                         }
                         item {
                             if (!streamActive) {
-                                Button(onClick = { dialog = "stream_setup" }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                                Button(
+                                    onClick = { dialog = "stream_setup" },
+                                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                                ) {
                                     Icon(Icons.Default.Podcasts, null)
                                     Spacer(Modifier.width(8.dp))
                                     Text("START STREAM", fontWeight = FontWeight.Black)
@@ -820,7 +837,7 @@ fun RockyLiveApp() {
                                             .onSuccess { streamStartMessage = "Stop requested. Waiting for stream service confirmation." }
                                             .onFailure { streamStartMessage = "Stop request failed. Check capture service." }
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                    modifier = Modifier.fillMaxWidth().height(56.dp)
                                 ) {
                                     Icon(Icons.Default.StopCircle, null)
                                     Spacer(Modifier.width(8.dp))
