@@ -75,6 +75,11 @@ class RockyStreamScenePipeline(
         stream.startStream(endpoint)
     }
 
+    /** Stop RTMP transmission while keeping screen capture prepared. */
+    fun stopStreaming() {
+        if (stream.isStreaming) stream.stopStream()
+    }
+
     fun stop() {
         runCatching { if (stream.isStreaming) stream.stopStream() }
         runCatching { stream.release() }
