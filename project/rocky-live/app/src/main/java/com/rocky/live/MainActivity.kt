@@ -208,11 +208,8 @@ private object SecureTokenStore {
 
 private data class LiveChatLine(val author: String, val message: String)
 
-private data class LiveSubscriberEvent(val id: String, val text: String)
-
 private data class LiveChatPage(
     val messages: List<LiveChatLine>,
-    val subscriberEvents: List<LiveSubscriberEvent>,
     val nextPageToken: String?,
     val pollingIntervalMillis: Long
 )
@@ -265,7 +262,6 @@ private fun fetchYouTubeLiveChatPage(
     )
     val items = response.optJSONArray("items")
     val messages = mutableListOf<LiveChatLine>()
-    val subscriberEvents = mutableListOf<LiveSubscriberEvent>()
     if (items != null) for (index in 0 until items.length()) {
         val item = items.optJSONObject(index) ?: continue
         val snippet = item.optJSONObject("snippet") ?: continue
@@ -274,30 +270,9 @@ private fun fetchYouTubeLiveChatPage(
         val message = snippet.optString("displayMessage").orEmpty()
         if (message.isNotBlank()) messages.add(LiveChatLine(author, message.take(500)))
 
-        // YouTube live chat exposes membership/sponsor events, not every new
-        // channel subscription. Convert supported membership events to alerts.
-        val eventType = snippet.optString("type")
-        val eventDetails = when (eventType) {
-            "newSponsorEventMessage" -> snippet.optJSONObject("newSponsorEventDetails")
-                ?.optString("memberLevelName")?.takeIf { it.isNotBlank() }
-                ?.let { "became a channel member ($it)" } ?: "became a channel member"
-            "memberMilestoneChatEvent" -> snippet.optJSONObject("memberMilestoneChatEventDetails")
-                ?.optInt("memberMonth", 0)?.takeIf { it > 0 }
-                ?.let { "celebrates $it months as a member" } ?: "sent a membership milestone"
-            "membershipGiftingEvent" -> snippet.optJSONObject("membershipGiftingEventDetails")
-                ?.optInt("giftMembershipsCount", 0)?.takeIf { it > 0 }
-                ?.let { "gifted $it channel memberships" } ?: "gifted channel memberships"
-            "giftMembershipReceivedEvent" -> "received a gifted channel membership"
-            else -> null
-        }
-        if (eventDetails != null) {
-            val eventId = item.optString("id").takeIf { it.isNotBlank() } ?: continue
-            subscriberEvents.add(LiveSubscriberEvent(eventId, "$author $eventDetails"))
-        }
     }
     return LiveChatPage(
         messages = messages,
-        subscriberEvents = subscriberEvents,
         nextPageToken = response.optString("nextPageToken").takeIf { it.isNotBlank() },
         pollingIntervalMillis = response.optLong("pollingIntervalMillis", 5000L).coerceIn(2000L, 30_000L)
     )
@@ -379,9 +354,6 @@ fun RockyLiveApp() {
     var dialog by remember { mutableStateOf("") }
     var newSceneName by remember { mutableStateOf("") }
     var browserUrl by remember { mutableStateOf(studioPrefs.getString("browser_url", "https://example.com") ?: "https://example.com") }
-    var subscriberCount by remember { mutableStateOf(studioPrefs.getString("subscriber_count", "1250") ?: "1250") }
-    var subscriberAlert by remember { mutableStateOf(studioPrefs.getString("subscriber_alert", "NEW SUBSCRIBER!") ?: "NEW SUBSCRIBER!") }
-    var showSubscriberAlert by remember { mutableStateOf(studioPrefs.getBoolean("show_subscriber_alert", true)) }
     var browserAdded by remember { mutableStateOf(studioPrefs.getBoolean("browser_added", false)) }
     var browserWebView by remember { mutableStateOf<WebView?>(null) }
     var browserCaptureWebView by remember { mutableStateOf<WebView?>(null) }
@@ -477,7 +449,6 @@ fun RockyLiveApp() {
             liveChatStatus = "Connecting to YouTube live chat…"
             val liveChatId = withContext(Dispatchers.IO) { findActiveYouTubeLiveChatId(currentToken) }
             var pageToken: String? = null
-            var hasEstablishedEventBaseline = false
             var consecutivePollFailures = 0
             while (tab == "Chat" && streamStatus == "LIVE") {
                 val page = try {
@@ -495,15 +466,6 @@ fun RockyLiveApp() {
                     liveChatLines.add(line)
                     if (liveChatLines.size > 150) liveChatLines.removeAt(0)
                 }
-                if (hasEstablishedEventBaseline && showSubscriberAlert) {
-                    page.subscriberEvents.forEach { event ->
-                        context.startService(Intent(context, ScreenCaptureService::class.java).apply {
-                            action = ScreenCaptureService.ACTION_SUBSCRIBER_EVENT
-                            putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_EVENT_TEXT, event.text)
-                        })
-                    }
-                }
-                hasEstablishedEventBaseline = true
                 pageToken = page.nextPageToken
                 liveChatStatus = "YouTube chat connected · " + liveChatLines.size + " recent messages"
                 delay(page.pollingIntervalMillis)
@@ -515,7 +477,7 @@ fun RockyLiveApp() {
 
     LaunchedEffect(
         scenes.toList(), sceneBrowserEnabled.toMap(), activeScene, resolution, shieldEnabled, browserUrl, browserAdded,
-        subscriberCount, subscriberAlert, showSubscriberAlert, screenCaptureActive
+        screenCaptureActive
     ) {
         studioPrefs.edit()
             .putString("scene_names", scenes.joinToString("\n"))
@@ -525,16 +487,8 @@ fun RockyLiveApp() {
             .putBoolean("privacy_shield", shieldEnabled)
             .putString("browser_url", browserUrl)
             .putBoolean("browser_added", browserAdded)
-            .putString("subscriber_count", subscriberCount)
-            .putString("subscriber_alert", subscriberAlert)
-            .putBoolean("show_subscriber_alert", showSubscriberAlert)
             .apply()
         if (screenCaptureActive) {
-            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
-                action = ScreenCaptureService.ACTION_UPDATE_OVERLAYS
-                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_COUNT, subscriberCount)
-                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_ALERT, subscriberAlert)
-            })
             context.startService(Intent(context, ScreenCaptureService::class.java).apply {
                 action = ScreenCaptureService.ACTION_UPDATE_SCENE
                 putExtra(ScreenCaptureService.EXTRA_ACTIVE_SCENE, activeScene)
@@ -596,8 +550,6 @@ fun RockyLiveApp() {
             val serviceIntent = Intent(context, ScreenCaptureService::class.java).apply {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_COUNT, subscriberCount)
-                putExtra(ScreenCaptureService.EXTRA_SUBSCRIBER_ALERT, subscriberAlert)
             }
             screenCaptureActive = false
             streamStartMessage = "Preparing screen capture…"
@@ -811,16 +763,8 @@ fun RockyLiveApp() {
                                             Text("Add a source to build this scene", color = Muted, fontSize = 9.sp)
                                         }
                                     }
-                                    if (showSubscriberAlert) {
-                                        Surface(color = Color(0xEE202B39), shape = RoundedCornerShape(10.dp), modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {
-                                            Text(subscriberAlert, color = Accent, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 11.sp)
-                                        }
-                                    }
-                                    Surface(color = Color(0xDD090D14), shape = RoundedCornerShape(8.dp), modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                                        Text("SUBS  $subscriberCount", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp), fontSize = 10.sp)
-                                    }
                                 }
-                                Text("Scene selection updates the outgoing compositor: Starting Soon and BRB hide subscriber overlays; Gameplay and custom scenes show them.", color = Muted, fontSize = 10.sp)
+                                Text("Scene selection updates the outgoing compositor and browser source visibility.", color = Muted, fontSize = 10.sp)
                             }
                         }
                         item {
@@ -886,30 +830,6 @@ fun RockyLiveApp() {
                                     ) { Text("STOP SCREEN CAPTURE") }
                                 }
                                 Text("Screen/game capture is the base layer. Browser source is composited as an additional layer and keeps updating while capture is active.", color = Muted, fontSize = 10.sp)
-                            }
-                        }
-                        item {
-                            PanelCard {
-                                Text("SUBSCRIBER COUNT & ALERTS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                OutlinedTextField(
-                                    value = subscriberCount,
-                                    onValueChange = { subscriberCount = it.filter(Char::isDigit).take(9) },
-                                    label = { Text("Subscriber count (preview)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = subscriberAlert,
-                                    onValueChange = { subscriberAlert = it.take(60) },
-                                    label = { Text("Alert message") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Show alert in scene preview", color = Color.White, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                                    Switch(checked = showSubscriberAlert, onCheckedChange = { showSubscriberAlert = it })
-                                }
-                                Text("These are editable preview overlays. Automatic YouTube/Kick subscriber events and real-time alerts need platform event integration.", color = Muted, fontSize = 10.sp)
                             }
                         }
                     }
