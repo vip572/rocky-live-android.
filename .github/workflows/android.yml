@@ -1,4 +1,3 @@
-
 name: Build ROCKY LIVE APK
 
 on:
@@ -33,6 +32,32 @@ jobs:
 
       - name: Extract project ZIP
         run: unzip ROCKY_LIVE_Android_Starter.zip -d source
+
+      - name: Align Java and Kotlin JVM targets
+        working-directory: source/rocky-live
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("app/build.gradle.kts")
+          text = path.read_text()
+          marker = "    buildFeatures { compose = true }"
+          replacement = """    compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              buildFeatures { compose = true }"""
+          if 'jvmTarget = "17"' not in text:
+              if marker not in text:
+                  raise SystemExit("Could not find expected buildFeatures line in app/build.gradle.kts")
+              text = text.replace(marker, replacement, 1)
+              path.write_text(text)
+          PY
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
