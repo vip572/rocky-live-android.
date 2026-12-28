@@ -237,7 +237,7 @@ fun RockyLiveApp() {
                             }
                         }
                         HorizontalDivider(color = Color(0xFF293548))
-                        SourceToggle("Microphone", if (micOn) "Microphone permission granted" else "Required audio input", micOn) {
+                        SourceToggle("Microphone", if (micOn) "Permission granted; audio capture not connected yet" else "Required audio input", micOn) {
                             if (!it) micOn = false else {
                                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
                                 else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -324,10 +324,18 @@ fun RockyLiveApp() {
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Screen capture", "Microphone", "Image").forEach { source ->
                     OutlinedButton(onClick = {
-                        dialog = when (source) {
-                            "Screen capture" -> "screen"
-                            "Image" -> { imagePicker.launch("image/*"); "" }
-                            else -> ""
+                        when (source) {
+                            "Screen capture" -> {
+                                dialog = ""
+                                val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+                            }
+                            "Microphone" -> {
+                                dialog = ""
+                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) micOn = true
+                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                            "Image" -> { dialog = ""; imagePicker.launch("image/*") }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text(source) }
                 }
